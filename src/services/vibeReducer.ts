@@ -26,6 +26,7 @@ import {
 import type { ProfileCustomizationDraft } from '../logic/profileCustomization';
 import { clampSafetySettingsForAge, type UserSafetySettings } from '../logic/safetyPolicy';
 import type { PollsSnapshotResponse } from '../logic/unfilteredPolls';
+import type { ServerNotificationPayload } from '../logic/unfilteredDiscussions';
 import { getAgeGroup, makeId } from '../logic/vibeRules';
 import {
   DirectMessageAttachment,
@@ -176,6 +177,10 @@ export type Action =
       type: 'HYDRATE_UNFILTERED_POLLS';
       profileId: string;
       snapshot: PollsSnapshotResponse;
+    }
+  | {
+      type: 'HYDRATE_DB_NOTIFICATIONS';
+      notifications: ServerNotificationPayload[];
     };
 
 export type VibeAction = Action;
@@ -647,6 +652,23 @@ export function vibeReducer(state: VibeDemoState, action: Action): VibeDemoState
           ...state.pollVotes,
           [profileId]: nextUserVotes,
         },
+      };
+    }
+
+    case 'HYDRATE_DB_NOTIFICATIONS': {
+      const nonDbNotifs = state.notifications.filter((n) => !n.id.startsWith('unotif_'));
+      const dbNotifs = action.notifications.map((n) => ({
+        id: n.id,
+        message: n.message,
+        createdAt: n.createdAt,
+        read: n.read,
+      }));
+      const merged = [...dbNotifs, ...nonDbNotifs].sort(
+        (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+      );
+      return {
+        ...state,
+        notifications: merged,
       };
     }
   }

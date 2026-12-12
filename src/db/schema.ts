@@ -188,6 +188,109 @@ export const unfilteredPollVotes = pgTable(
   ]
 );
 
+export const unfilteredDiscussions = pgTable('unfiltered_discussions', {
+  id: text('id').primaryKey(),
+  authorUid: text('author_uid').notNull(),
+  authorId: text('author_id').notNull(),
+  authorName: text('author_name').notNull().default('Membre VIBE'),
+  authorUsername: text('author_username').notNull().default('membre.vibe'),
+  authorXp: integer('author_xp').notNull().default(0),
+  titleFr: text('title_fr').notNull(),
+  titleEn: text('title_en').notNull(),
+  promptFr: text('prompt_fr').notNull(),
+  promptEn: text('prompt_en').notNull(),
+  sensitivity: text('sensitivity').notNull().default('standard'),
+  isModerated: boolean('is_moderated').notNull().default(true),
+  status: text('status').notNull().default('active'),
+  baseReactionsJson: jsonb('base_reactions_json')
+    .$type<{ spark: number; clap: number; fire: number }>()
+    .notNull()
+    .default({ spark: 0, clap: 0, fire: 0 }),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const unfilteredDiscussionComments = pgTable('unfiltered_discussion_comments', {
+  id: text('id').primaryKey(),
+  discussionId: text('discussion_id').notNull(),
+  parentCommentId: text('parent_comment_id'),
+  authorUid: text('author_uid').notNull(),
+  authorId: text('author_id').notNull(),
+  authorName: text('author_name').notNull().default('Membre VIBE'),
+  authorUsername: text('author_username').notNull().default('membre.vibe'),
+  authorXp: integer('author_xp').notNull().default(0),
+  body: text('body').notNull(),
+  status: text('status').notNull().default('active'),
+  editedAt: timestamp('edited_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const unfilteredDiscussionReactions = pgTable(
+  'unfiltered_discussion_reactions',
+  {
+    id: serial('id').primaryKey(),
+    targetType: text('target_type').notNull(), // 'discussion' | 'comment'
+    targetId: text('target_id').notNull(),
+    userUid: text('user_uid').notNull(),
+    kind: text('kind').notNull(), // 'spark' | 'clap' | 'fire'
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('unfiltered_disc_reactions_target_user_idx').on(
+      table.targetType,
+      table.targetId,
+      table.userUid
+    ),
+  ]
+);
+
+export const unfilteredDiscussionFollows = pgTable(
+  'unfiltered_discussion_follows',
+  {
+    id: serial('id').primaryKey(),
+    discussionId: text('discussion_id').notNull(),
+    userUid: text('user_uid').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('unfiltered_disc_follows_disc_user_idx').on(table.discussionId, table.userUid),
+  ]
+);
+
+export const unfilteredHiddenContents = pgTable(
+  'unfiltered_hidden_contents',
+  {
+    id: serial('id').primaryKey(),
+    userUid: text('user_uid').notNull(), // userUid or '__global__'
+    targetType: text('target_type').notNull(), // 'discussion' | 'comment'
+    targetId: text('target_id').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('unfiltered_hidden_user_target_idx').on(
+      table.userUid,
+      table.targetType,
+      table.targetId
+    ),
+  ]
+);
+
+export const userNotifications = pgTable('user_notifications', {
+  id: text('id').primaryKey(),
+  recipientUid: text('recipient_uid').notNull(),
+  type: text('type').notNull(), // 'discussion_reply' | 'comment_reply'
+  discussionId: text('discussion_id').notNull(),
+  commentId: text('comment_id').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  actorName: text('actor_name').notNull(),
+  messageFr: text('message_fr').notNull(),
+  messageEn: text('message_en').notNull(),
+  read: boolean('read').notNull().default(false),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 export type UserProfileRow = typeof userProfiles.$inferSelect;
 export type NewUserProfileRow = typeof userProfiles.$inferInsert;
 export type XpEventRow = typeof xpEvents.$inferSelect;
@@ -199,3 +302,9 @@ export type SafetyReportRow = typeof safetyReports.$inferSelect;
 export type UnfilteredPollRow = typeof unfilteredPolls.$inferSelect;
 export type UnfilteredPollOptionRow = typeof unfilteredPollOptions.$inferSelect;
 export type UnfilteredPollVoteRow = typeof unfilteredPollVotes.$inferSelect;
+export type UnfilteredDiscussionRow = typeof unfilteredDiscussions.$inferSelect;
+export type UnfilteredDiscussionCommentRow = typeof unfilteredDiscussionComments.$inferSelect;
+export type UnfilteredDiscussionReactionRow = typeof unfilteredDiscussionReactions.$inferSelect;
+export type UnfilteredDiscussionFollowRow = typeof unfilteredDiscussionFollows.$inferSelect;
+export type UnfilteredHiddenContentRow = typeof unfilteredHiddenContents.$inferSelect;
+export type UserNotificationRow = typeof userNotifications.$inferSelect;

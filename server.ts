@@ -42,15 +42,38 @@ import {
   validateCreatePollInput,
   validatePollVoteInput,
 } from './src/logic/unfilteredPolls.ts';
+import {
+  addDiscussionCommentInDb,
+  createDiscussionInDb,
+  deleteDiscussionCommentInDb,
+  getDiscussionsPage,
+  getUserNotificationsInDb,
+  hideUnfilteredContentInDb,
+  markUserNotificationsReadInDb,
+  toggleDiscussionFollowInDb,
+  toggleDiscussionReactionInDb,
+  updateDiscussionCommentInDb,
+  type DiscussionDbActor,
+} from './src/db/discussions.ts';
+import {
+  DISCUSSIONS_PAGE_SIZE,
+  isValidReactionKind,
+  normalizeDiscussionSort,
+  validateCreateDiscussionInput,
+  validateDiscussionCommentInput,
+} from './src/logic/unfilteredDiscussions.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const ALLOWED_DEMO_PROFILE_IDS = new Set(['user_maya', 'user_leo', 'user_sora']);
-const DEMO_PROFILE_CREATOR_INFO: Record<string, { name: string; username: string }> = {
-  user_maya: { name: 'Maya', username: 'maya.studio' },
-  user_leo: { name: 'Léo', username: 'leo.skates' },
-  user_sora: { name: 'Sora', username: 'sora.admin' },
+const DEMO_PROFILE_CREATOR_INFO: Record<
+  string,
+  { name: string; username: string; xp: number; role: 'member' | 'admin' }
+> = {
+  user_maya: { name: 'Maya', username: 'maya.studio', xp: 2450, role: 'member' },
+  user_leo: { name: 'Léo', username: 'leo.skates', xp: 820, role: 'member' },
+  user_sora: { name: 'Sora', username: 'sora.admin', xp: 3400, role: 'admin' },
 };
 
 function parseDraftBody(body: unknown): ProfileCustomizationDraft | null {
@@ -762,12 +785,392 @@ async function startServer() {
     }
   });
 
+  // --- UNFILTERED OPEN DISCUSSIONS ROUTES (Comments, Replies, Reactions, Follow, Notifications, Pagination, Moderation) ---
+  const resolveDemoDiscussionActor = async (profileId: string): Promise<DiscussionDbActor> => {
+    const birthDate = DEMO_AUTHORITATIVE_BIRTHDATES[profileId];
+    const isMinor = getAgeGroup(birthDate).ageGroup === '15-17';
+    const profileRow = await getUserProfileByUid(`demo:${profileId}`);
+    const defaults = DEMO_PROFILE_CREATOR_INFO[profileId] ?? {
+      name: 'Membre VIBE',
+      username: 'membre.vibe',
+      xp: 100,
+      role: 'member' as const,
+    };
+    return {
+      uid: `demo:${profileId}`,
+      userId: profileId,
+      name: profileRow?.displayName || defaults.name,
+      username: profileRow?.username || defaults.username,
+      xp: defaults.xp,
+      role: defaults.role,
+      isMinor,
+    };
+  };
+
+  const resolveAuthDiscussionActor = async (req: AuthRequest): Promise<DiscussionDbActor> => {
+    const uid = req.user!.uid;
+    const [profileRow, safetyRec, progression] = await Promise.all([
+      getUserProfileByUid(uid),
+      getUserSafetyRecord(uid),
+      getUserProgression(uid).catch(() => null),
+    ]);
+    const isMinor =
+      !safetyRec.storedBirthDate || getAgeGroup(safetyRec.storedBirthDate).ageGroup === '15-17';
+    return {
+      uid,
+      userId: uid,
+      name: profileRow?.displayName || req.user?.name || 'Membre VIBE',
+      username: profileRow?.username || 'membre.vibe',
+      xp: progression?.totalRecordedXp ?? 0,
+      role: 'member',
+      isMinor,
+    };
+  };
+
+  const parsePagingParams = (query: express.Request['query']) => {
+    const sort = normalizeDiscussionSort(query.sort);
+    const offsetRaw = Number(query.offset ?? 0);
+    const limitRaw = Number(query.limit ?? DISCUSSIONS_PAGE_SIZE);
+    const offset = Number.isFinite(offsetRaw) ? Math.max(0, Math.floor(offsetRaw)) : 0;
+    const limit = Number.isFinite(limitRaw)
+      ? Math.max(1, Math.min(20, Math.floor(limitRaw)))
+      : DISCUSSIONS_PAGE_SIZE;
+    return { sort, offset, limit };
+  };
+
+  const handleDiscussionAction = async (
+    actor: DiscussionDbActor,
+    action: string,
+    req: express.Request,
+    res: express.Response
+  ) => {
+    if (action === 'list') {
+      const { sort, offset, limit } = parsePagingParams(req.query);
+      const page = await getDiscussionsPage({
+        viewerUid: actor.uid,
+        viewerIsMinor: actor.isMinor,
+        sort,
+        offset,
+        limit,
+      });
+      res.json({ page });
+      return;
+    }
+
+    if (action === 'create_discussion') {
+      const check = validateCreateDiscussionInput(
+        (req.body ?? {}) as { title: unknown; prompt: unknown; sensitivity?: unknown },
+        { forceStandardSensitivity: actor.isMinor }
+      );
+      if (!check.ok) {
+        res.status(400).json({ error: check.errorKey, errorKey: check.errorKey });
+        return;
+      }
+      const created = await createDiscussionInDb(actor, check.value);
+      res.status(201).json(created);
+      return;
+    }
+
+    if (action === 'add_comment') {
+      const discussionId = String(req.params.discussionId || '').trim();
+      const bodyRaw = (req.body ?? {}) as { body?: unknown; parentCommentId?: unknown };
+      const check = validateDiscussionCommentInput(bodyRaw.body);
+      if (!check.ok) {
+        res.status(400).json({ error: check.errorKey, errorKey: check.errorKey });
+        return;
+      }
+      const parentCommentId =
+        typeof bodyRaw.parentCommentId === 'string' && bodyRaw.parentCommentId.trim()
+          ? bodyRaw.parentCommentId.trim()
+          : null;
+      const result = await addDiscussionCommentInDb(
+        actor,
+        discussionId,
+        check.body,
+        parentCommentId
+      );
+      if (!result.ok) {
+        const status =
+          result.code === 'not_found'
+            ? 404
+            : result.code === 'forbidden_minor' || result.code === 'blocked'
+              ? 403
+              : 400;
+        res.status(status).json({ error: result.error, code: result.code });
+        return;
+      }
+      res.status(201).json(result);
+      return;
+    }
+
+    if (action === 'edit_comment') {
+      const commentId = String(req.params.commentId || '').trim();
+      const bodyRaw = (req.body ?? {}) as { body?: unknown };
+      const check = validateDiscussionCommentInput(bodyRaw.body);
+      if (!check.ok) {
+        res.status(400).json({ error: check.errorKey, errorKey: check.errorKey });
+        return;
+      }
+      const result = await updateDiscussionCommentInDb(actor.uid, commentId, check.body);
+      if (!result.ok) {
+        res.status(result.code === 'forbidden' ? 403 : 404).json({ error: result.error });
+        return;
+      }
+      res.json(result);
+      return;
+    }
+
+    if (action === 'delete_comment') {
+      const commentId = String(req.params.commentId || '').trim();
+      const result = await deleteDiscussionCommentInDb(actor.uid, actor.role, commentId);
+      if (!result.ok) {
+        res.status(result.code === 'forbidden' ? 403 : 404).json({ error: result.error });
+        return;
+      }
+      res.json(result);
+      return;
+    }
+
+    if (action === 'toggle_reaction') {
+      const raw = (req.body ?? {}) as {
+        targetType?: unknown;
+        targetId?: unknown;
+        kind?: unknown;
+      };
+      const targetType = raw.targetType === 'comment' ? 'comment' : raw.targetType === 'discussion' ? 'discussion' : null;
+      const targetId = typeof raw.targetId === 'string' ? raw.targetId.trim() : '';
+      if (!targetType || !SAFE_ID_PATTERN.test(targetId) || !isValidReactionKind(raw.kind)) {
+        res.status(400).json({ error: 'Invalid reaction payload.' });
+        return;
+      }
+      const result = await toggleDiscussionReactionInDb(actor.uid, targetType, targetId, raw.kind);
+      res.json(result);
+      return;
+    }
+
+    if (action === 'toggle_follow') {
+      const discussionId = String(req.params.discussionId || '').trim();
+      const result = await toggleDiscussionFollowInDb(actor.uid, discussionId);
+      if (!result.ok) {
+        res.status(404).json({ error: result.error });
+        return;
+      }
+      res.json(result);
+      return;
+    }
+
+    if (action === 'hide_content') {
+      const raw = (req.body ?? {}) as {
+        targetType?: unknown;
+        targetId?: unknown;
+        scope?: unknown;
+      };
+      const targetType = raw.targetType === 'comment' ? 'comment' : raw.targetType === 'discussion' ? 'discussion' : null;
+      const targetId = typeof raw.targetId === 'string' ? raw.targetId.trim() : '';
+      const scope = raw.scope === 'global' ? 'global' : 'user';
+      if (!targetType || !SAFE_ID_PATTERN.test(targetId)) {
+        res.status(400).json({ error: 'Invalid hide target.' });
+        return;
+      }
+      const result = await hideUnfilteredContentInDb({
+        actorUid: actor.uid,
+        actorRole: actor.role,
+        targetType,
+        targetId,
+        scope,
+      });
+      res.json(result);
+      return;
+    }
+  };
+
+  app.get('/api/unfiltered/discussions/public', async (req, res) => {
+    try {
+      const { sort, offset, limit } = parsePagingParams(req.query);
+      const page = await getDiscussionsPage({
+        viewerUid: null,
+        viewerIsMinor: true,
+        sort,
+        offset,
+        limit,
+      });
+      res.json({ page });
+    } catch (error: unknown) {
+      console.error('GET /api/unfiltered/discussions/public error:', error);
+      res.status(500).json({ error: 'Unable to load discussions.' });
+    }
+  });
+
+  // Authenticated user discussion routes
+  app.get('/api/unfiltered/discussions/me', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const actor = await resolveAuthDiscussionActor(req);
+      await handleDiscussionAction(actor, 'list', req, res);
+    } catch (error: unknown) {
+      console.error('GET /api/unfiltered/discussions/me error:', error);
+      res.status(500).json({ error: 'Unable to load discussions.' });
+    }
+  });
+
+  app.post('/api/unfiltered/discussions/me', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const actor = await resolveAuthDiscussionActor(req);
+      await handleDiscussionAction(actor, 'create_discussion', req, res);
+    } catch (error: unknown) {
+      console.error('POST /api/unfiltered/discussions/me error:', error);
+      res.status(500).json({ error: 'Unable to create discussion.' });
+    }
+  });
+
+  app.post('/api/unfiltered/discussions/me/:discussionId/comments', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const actor = await resolveAuthDiscussionActor(req);
+      await handleDiscussionAction(actor, 'add_comment', req, res);
+    } catch (error: unknown) {
+      console.error('POST /api/unfiltered/discussions/me/comments error:', error);
+      res.status(500).json({ error: 'Unable to add comment.' });
+    }
+  });
+
+  app.patch('/api/unfiltered/discussions/me/comments/:commentId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const actor = await resolveAuthDiscussionActor(req);
+      await handleDiscussionAction(actor, 'edit_comment', req, res);
+    } catch (error: unknown) {
+      console.error('PATCH /api/unfiltered/discussions/me/comments error:', error);
+      res.status(500).json({ error: 'Unable to update comment.' });
+    }
+  });
+
+  app.delete('/api/unfiltered/discussions/me/comments/:commentId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const actor = await resolveAuthDiscussionActor(req);
+      await handleDiscussionAction(actor, 'delete_comment', req, res);
+    } catch (error: unknown) {
+      console.error('DELETE /api/unfiltered/discussions/me/comments error:', error);
+      res.status(500).json({ error: 'Unable to delete comment.' });
+    }
+  });
+
+  app.post('/api/unfiltered/discussions/me/reactions', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const actor = await resolveAuthDiscussionActor(req);
+      await handleDiscussionAction(actor, 'toggle_reaction', req, res);
+    } catch (error: unknown) {
+      console.error('POST /api/unfiltered/discussions/me/reactions error:', error);
+      res.status(500).json({ error: 'Unable to toggle reaction.' });
+    }
+  });
+
+  app.post('/api/unfiltered/discussions/me/:discussionId/follow', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const actor = await resolveAuthDiscussionActor(req);
+      await handleDiscussionAction(actor, 'toggle_follow', req, res);
+    } catch (error: unknown) {
+      console.error('POST /api/unfiltered/discussions/me/follow error:', error);
+      res.status(500).json({ error: 'Unable to toggle follow.' });
+    }
+  });
+
+  app.post('/api/unfiltered/discussions/me/hide', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const actor = await resolveAuthDiscussionActor(req);
+      await handleDiscussionAction(actor, 'hide_content', req, res);
+    } catch (error: unknown) {
+      console.error('POST /api/unfiltered/discussions/me/hide error:', error);
+      res.status(500).json({ error: 'Unable to hide content.' });
+    }
+  });
+
+  // Demo profile discussion routes
+  const withDemoActor =
+    (action: string) => async (req: express.Request, res: express.Response) => {
+      const profileId = String(req.params.profileId || '');
+      if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+        res.status(403).json({ error: 'Forbidden demo profile ID.' });
+        return;
+      }
+      try {
+        const actor = await resolveDemoDiscussionActor(profileId);
+        await handleDiscussionAction(actor, action, req, res);
+      } catch (error: unknown) {
+        console.error(`Demo discussion action (${action}) error:`, error);
+        res.status(500).json({ error: 'Unable to process discussion request.' });
+      }
+    };
+
+  app.get('/api/unfiltered/discussions/demo/:profileId', withDemoActor('list'));
+  app.post('/api/unfiltered/discussions/demo/:profileId', withDemoActor('create_discussion'));
+  app.post('/api/unfiltered/discussions/demo/:profileId/:discussionId/comments', withDemoActor('add_comment'));
+  app.patch('/api/unfiltered/discussions/demo/:profileId/comments/:commentId', withDemoActor('edit_comment'));
+  app.delete('/api/unfiltered/discussions/demo/:profileId/comments/:commentId', withDemoActor('delete_comment'));
+  app.post('/api/unfiltered/discussions/demo/:profileId/reactions', withDemoActor('toggle_reaction'));
+  app.post('/api/unfiltered/discussions/demo/:profileId/:discussionId/follow', withDemoActor('toggle_follow'));
+  app.post('/api/unfiltered/discussions/demo/:profileId/hide', withDemoActor('hide_content'));
+
+  // Persisted reply notifications routes
+  app.get('/api/unfiltered/notifications/me', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const notifications = await getUserNotificationsInDb(req.user!.uid);
+      res.json({ notifications });
+    } catch (error: unknown) {
+      console.error('GET /api/unfiltered/notifications/me error:', error);
+      res.status(500).json({ error: 'Unable to load notifications.' });
+    }
+  });
+
+  app.post('/api/unfiltered/notifications/me/read', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const rawIds = Array.isArray((req.body as { ids?: unknown })?.ids)
+        ? (req.body as { ids: unknown[] }).ids.filter((id): id is string => typeof id === 'string')
+        : undefined;
+      const notifications = await markUserNotificationsReadInDb(req.user!.uid, rawIds);
+      res.json({ notifications });
+    } catch (error: unknown) {
+      console.error('POST /api/unfiltered/notifications/me/read error:', error);
+      res.status(500).json({ error: 'Unable to mark notifications read.' });
+    }
+  });
+
+  app.get('/api/unfiltered/notifications/demo/:profileId', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const notifications = await getUserNotificationsInDb(`demo:${profileId}`);
+      res.json({ notifications });
+    } catch (error: unknown) {
+      console.error('GET /api/unfiltered/notifications/demo error:', error);
+      res.status(500).json({ error: 'Unable to load demo notifications.' });
+    }
+  });
+
+  app.post('/api/unfiltered/notifications/demo/:profileId/read', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const rawIds = Array.isArray((req.body as { ids?: unknown })?.ids)
+        ? (req.body as { ids: unknown[] }).ids.filter((id): id is string => typeof id === 'string')
+        : undefined;
+      const notifications = await markUserNotificationsReadInDb(`demo:${profileId}`, rawIds);
+      res.json({ notifications });
+    } catch (error: unknown) {
+      console.error('POST /api/unfiltered/notifications/demo/read error:', error);
+      res.status(500).json({ error: 'Unable to mark demo notifications read.' });
+    }
+  });
+
   const isProd = process.env['NODE_ENV'] === 'production';
   const distDir = path.resolve(__dirname, 'dist');
 
   if (!isProd) {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false },
       appType: 'spa',
     });
     app.use(vite.middlewares);

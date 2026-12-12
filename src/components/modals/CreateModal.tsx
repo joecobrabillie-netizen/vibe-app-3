@@ -242,7 +242,7 @@ export function CreateModal() {
       setErrorMsg(t.validation.unsafeContactInfo);
       return;
     }
-    const result = createDiscussion(
+    const result = await createDiscussion(
       discTitle,
       discPrompt,
       isMinor ? 'standard' : discSensitivity

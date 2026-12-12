@@ -15,6 +15,7 @@ import {
 import type { ProfileCustomizationDraft } from '../logic/profileCustomization';
 import { evaluateSafetyAccess, type UserSafetySettings } from '../logic/safetyPolicy';
 import type { PollsSnapshotResponse } from '../logic/unfilteredPolls';
+import type { ServerNotificationPayload } from '../logic/unfilteredDiscussions';
 import {
   DirectMessageAttachment,
   PostAttachments,
@@ -366,6 +367,10 @@ export function useVibeStore() {
     dispatch({ type: 'MARK_NOTIFICATIONS_READ' });
   }, []);
 
+  const hydrateDbNotifications = useCallback((notifications: ServerNotificationPayload[]) => {
+    dispatch({ type: 'HYDRATE_DB_NOTIFICATIONS', notifications });
+  }, []);
+
   // --- DIRECT MESSAGES ---
   const sendDirectMessage = useCallback(
     (
@@ -447,6 +452,7 @@ export function useVibeStore() {
     restoreContent,
     toggleArchiveQuest,
     markNotificationsRead,
+    hydrateDbNotifications,
     sendDirectMessage,
     markDmThreadRead,
     deleteDirectMessage,

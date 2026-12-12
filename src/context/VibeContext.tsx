@@ -58,6 +58,12 @@ import {
   hasServerPollTarget,
 } from '../services/pollsApi';
 import {
+  createDiscussionInDbApi,
+  fetchDbNotifications,
+  markDbNotificationsRead,
+} from '../services/discussionsApi';
+import type { ServerNotificationPayload } from '../logic/unfilteredDiscussions';
+import {
   canUserVoteOnPoll,
   validateCreatePollInput,
   type CreatePollInput,
@@ -250,7 +256,10 @@ export interface VibeContextValue {
     title: string,
     prompt: string,
     sensitivity: SensitivityLevel
-  ) => { ok: boolean; errorKey?: 'unsafeContactInfo' };
+  ) => Promise<{ ok: boolean; errorKey?: 'unsafeContactInfo' }>;
+  discussionsRefreshKey: number;
+  triggerDiscussionsRefresh: () => void;
+  hydrateDbNotifications: (notifications: ServerNotificationPayload[]) => void;
   toggleInterest: (interestId: string) => void;
   saveProfileCustomization: (
     draft: ProfileCustomizationDraft
@@ -314,6 +323,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   const [safetyReportsCount, setSafetyReportsCount] = useState(0);
   const [submittingPollId, setSubmittingPollId] = useState<string | null>(null);
   const [pollVoteErrors, setPollVoteErrors] = useState<Record<string, string | null>>({});
+  const [discussionsRefreshKey, setDiscussionsRefreshKey] = useState(0);
 
   const cloudSnapshotRef = useRef<CloudSyncSnapshot | null>(null);
 
@@ -493,6 +503,38 @@ export function VibeProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady, authStatus, firebaseUser?.uid, needsCloudOnboarding, store.currentUser.id, activePillar]);
 
+  // Hydrate persisted reply notifications from PostgreSQL across all tabs & profile switches
+  useEffect(() => {
+    if (!authReady || authStatus === 'welcome') return;
+    const isGuest = authStatus === 'guest';
+    const activeFirebaseUser = !isGuest && firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+    const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+    let cancelled = false;
+
+    const refreshNotifications = async () => {
+      const notifs = await fetchDbNotifications({
+        firebaseUser: activeFirebaseUser,
+        profileId: activeProfileId,
+        isGuest,
+      });
+      if (cancelled) return;
+      store.hydrateDbNotifications(notifs);
+    };
+
+    void refreshNotifications();
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshNotifications();
+      }
+    }, 10000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady, authStatus, firebaseUser?.uid, needsCloudOnboarding, store.currentUser.id]);
+
   useEffect(() => {
     const root = document.documentElement;
     if (theme === 'dark') {
@@ -546,6 +588,10 @@ export function VibeProvider({ children }: { children: ReactNode }) {
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
+  }, []);
+
+  const triggerDiscussionsRefresh = useCallback(() => {
+    setDiscussionsRefreshKey((k) => k + 1);
   }, []);
 
   const prevUserXpRef = useRef<{ id: string; xp: number }>({
@@ -978,17 +1024,34 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   );
 
   const createDiscussion = useCallback(
-    (
+    async (
       title: string,
       prompt: string,
       sensitivity: SensitivityLevel
-    ): { ok: boolean; errorKey?: 'unsafeContactInfo' } => {
+    ): Promise<{ ok: boolean; errorKey?: 'unsafeContactInfo' }> => {
       const discId = makeId('disc');
       const res = store.createDiscussion(title, prompt, sensitivity, discId);
-      if (res.ok && firebaseUser && !needsCloudOnboarding) {
-        const isMinor = getAgeGroup(store.currentUser.birthDate).ageGroup === '15-17';
+      if (!res.ok) return res;
+
+      const isGuest = authStatus === 'guest';
+      const activeFirebaseUser = !isGuest && firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+      const isMinor = getAgeGroup(store.currentUser.birthDate).ageGroup === '15-17';
+
+      if (!isGuest) {
+        await createDiscussionInDbApi({
+          firebaseUser: activeFirebaseUser,
+          profileId: activeProfileId,
+          title,
+          prompt,
+          sensitivity: isMinor ? 'standard' : sensitivity,
+        });
+        triggerDiscussionsRefresh();
+      }
+
+      if (activeFirebaseUser) {
         void cloudCreateDiscussion(
-          firebaseUser.uid,
+          activeFirebaseUser.uid,
           discId,
           title,
           prompt,
@@ -997,7 +1060,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       }
       return res;
     },
-    [store, firebaseUser, needsCloudOnboarding]
+    [authStatus, firebaseUser, needsCloudOnboarding, store, triggerDiscussionsRefresh]
   );
 
   const votePoll = useCallback(
@@ -1333,12 +1396,13 @@ export function VibeProvider({ children }: { children: ReactNode }) {
           store.hydrateSafetyState(activeProfileId, snap.settings, snap.blockedUserIds);
           setSafetyReportsCount(snap.reportsCount);
         }
+        triggerDiscussionsRefresh();
       });
       if (activeFirebaseUser) {
         void cloudUpdateUserProfileFields(activeFirebaseUser.uid, { blockedUserIds: next });
       }
     },
-    [store, firebaseUser, needsCloudOnboarding]
+    [store, firebaseUser, needsCloudOnboarding, triggerDiscussionsRefresh]
   );
 
   const unblockUser = useCallback(
@@ -1352,12 +1416,13 @@ export function VibeProvider({ children }: { children: ReactNode }) {
           store.hydrateSafetyState(activeProfileId, snap.settings, snap.blockedUserIds);
           setSafetyReportsCount(snap.reportsCount);
         }
+        triggerDiscussionsRefresh();
       });
       if (activeFirebaseUser) {
         void cloudUpdateUserProfileFields(activeFirebaseUser.uid, { blockedUserIds: next });
       }
     },
-    [store, firebaseUser, needsCloudOnboarding]
+    [store, firebaseUser, needsCloudOnboarding, triggerDiscussionsRefresh]
   );
 
   const submitReport = useCallback(
@@ -1386,14 +1451,31 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   );
 
   const markNotificationsRead = useCallback(() => {
-    const unreadIds = store.state.notifications
-      .filter((n) => !n.read && !n.id.startsWith('notif_'))
+    const unreadCloudIds = store.state.notifications
+      .filter((n) => !n.read && !n.id.startsWith('notif_') && !n.id.startsWith('unotif_'))
       .map((n) => n.id);
+    const unreadDbIds = store.state.notifications
+      .filter((n) => !n.read && n.id.startsWith('unotif_'))
+      .map((n) => n.id);
+
     store.markNotificationsRead();
-    if (firebaseUser && !needsCloudOnboarding && unreadIds.length > 0) {
-      void cloudMarkNotificationsRead(firebaseUser.uid, unreadIds);
+
+    const activeFirebaseUser =
+      authStatus !== 'guest' && firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+    const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+
+    if (authStatus !== 'guest' && unreadDbIds.length > 0) {
+      void markDbNotificationsRead({
+        firebaseUser: activeFirebaseUser,
+        profileId: activeProfileId,
+        ids: unreadDbIds,
+      });
     }
-  }, [store, firebaseUser, needsCloudOnboarding]);
+
+    if (activeFirebaseUser && unreadCloudIds.length > 0) {
+      void cloudMarkNotificationsRead(activeFirebaseUser.uid, unreadCloudIds);
+    }
+  }, [authStatus, store, firebaseUser, needsCloudOnboarding]);
 
   const resolveReportHide = useCallback(
     (reportId: string) => {
@@ -1748,6 +1830,9 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       pollVoteErrors,
       reactToDiscussion,
       createDiscussion,
+      discussionsRefreshKey,
+      triggerDiscussionsRefresh,
+      hydrateDbNotifications: store.hydrateDbNotifications,
       toggleInterest,
       saveProfileCustomization,
       updateSafetySettings,
@@ -1829,6 +1914,8 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       pollVoteErrors,
       reactToDiscussion,
       createDiscussion,
+      discussionsRefreshKey,
+      triggerDiscussionsRefresh,
       toggleInterest,
       saveProfileCustomization,
       updateSafetySettings,

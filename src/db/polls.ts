@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
 import { db } from './index.ts';
+import { formatSafePgError, withDbRetry } from '../logic/dbResilience.ts';
 import {
   unfilteredPollOptions,
   unfilteredPolls,
@@ -215,81 +216,83 @@ let seededInitialized = false;
 export async function ensureSeededPolls(): Promise<void> {
   if (seededInitialized) return;
   try {
-    await db
-      .insert(unfilteredPolls)
-      .values(
-        DEFAULT_POLLS_SEED.map((p) => ({
-          id: p.id,
-          creatorUid: `demo:${p.creatorId}`,
-          creatorId: p.creatorId,
-          creatorName: p.creatorName,
-          creatorUsername: p.creatorUsername,
-          category: p.category,
-          durationHours: p.durationHours,
-          normalizedQuestion: normalizePollQuestion(p.questionFr),
-          questionFr: p.questionFr,
-          questionEn: p.questionEn,
-          contextFr: p.contextFr,
-          contextEn: p.contextEn,
-          isQuestionOfTheDay: p.isQuestionOfTheDay,
-          sensitivity: p.sensitivity,
-          closesLabelFr: p.closesLabelFr,
-          closesLabelEn: p.closesLabelEn,
-          hideResultsBeforeVote: p.hideResultsBeforeVote,
-          isClosed: p.isClosed,
-          status: p.status,
-          optionsJson: p.optionsJson,
-          reactionsJson: p.reactionsJson,
-          sortOrder: p.sortOrder,
-          closedAt: p.closedAt,
+    await withDbRetry(async () => {
+      await db
+        .insert(unfilteredPolls)
+        .values(
+          DEFAULT_POLLS_SEED.map((p) => ({
+            id: p.id,
+            creatorUid: `demo:${p.creatorId}`,
+            creatorId: p.creatorId,
+            creatorName: p.creatorName,
+            creatorUsername: p.creatorUsername,
+            category: p.category,
+            durationHours: p.durationHours,
+            normalizedQuestion: normalizePollQuestion(p.questionFr),
+            questionFr: p.questionFr,
+            questionEn: p.questionEn,
+            contextFr: p.contextFr,
+            contextEn: p.contextEn,
+            isQuestionOfTheDay: p.isQuestionOfTheDay,
+            sensitivity: p.sensitivity,
+            closesLabelFr: p.closesLabelFr,
+            closesLabelEn: p.closesLabelEn,
+            hideResultsBeforeVote: p.hideResultsBeforeVote,
+            isClosed: p.isClosed,
+            status: p.status,
+            optionsJson: p.optionsJson,
+            reactionsJson: p.reactionsJson,
+            sortOrder: p.sortOrder,
+            closedAt: p.closedAt,
+          }))
+        )
+        .onConflictDoNothing({ target: unfilteredPolls.id });
+
+      // Backfill creator & category metadata on pre-existing seeded rows from earlier migration
+      for (const p of DEFAULT_POLLS_SEED) {
+        await db
+          .update(unfilteredPolls)
+          .set({
+            creatorUid: `demo:${p.creatorId}`,
+            creatorId: p.creatorId,
+            creatorName: p.creatorName,
+            creatorUsername: p.creatorUsername,
+            category: p.category,
+            durationHours: p.durationHours,
+            normalizedQuestion: normalizePollQuestion(p.questionFr),
+          })
+          .where(
+            and(
+              eq(unfilteredPolls.id, p.id),
+              sql`${unfilteredPolls.creatorUid} IS NULL`
+            )
+          );
+      }
+
+      const seedOptionRows = DEFAULT_POLLS_SEED.flatMap((p) =>
+        p.optionsJson.map((opt, idx) => ({
+          pollId: p.id,
+          optionId: opt.id,
+          labelFr: opt.labelFr,
+          labelEn: opt.labelEn,
+          sortOrder: idx,
         }))
-      )
-      .onConflictDoNothing({ target: unfilteredPolls.id });
+      );
 
-    // Backfill creator & category metadata on pre-existing seeded rows from earlier migration
-    for (const p of DEFAULT_POLLS_SEED) {
-      await db
-        .update(unfilteredPolls)
-        .set({
-          creatorUid: `demo:${p.creatorId}`,
-          creatorId: p.creatorId,
-          creatorName: p.creatorName,
-          creatorUsername: p.creatorUsername,
-          category: p.category,
-          durationHours: p.durationHours,
-          normalizedQuestion: normalizePollQuestion(p.questionFr),
-        })
-        .where(
-          and(
-            eq(unfilteredPolls.id, p.id),
-            sql`${unfilteredPolls.creatorUid} IS NULL`
-          )
-        );
-    }
-
-    const seedOptionRows = DEFAULT_POLLS_SEED.flatMap((p) =>
-      p.optionsJson.map((opt, idx) => ({
-        pollId: p.id,
-        optionId: opt.id,
-        labelFr: opt.labelFr,
-        labelEn: opt.labelEn,
-        sortOrder: idx,
-      }))
-    );
-
-    if (seedOptionRows.length > 0) {
-      await db
-        .insert(unfilteredPollOptions)
-        .values(seedOptionRows)
-        .onConflictDoNothing({
-          target: [unfilteredPollOptions.pollId, unfilteredPollOptions.optionId],
-        });
-    }
+      if (seedOptionRows.length > 0) {
+        await db
+          .insert(unfilteredPollOptions)
+          .values(seedOptionRows)
+          .onConflictDoNothing({
+            target: [unfilteredPollOptions.pollId, unfilteredPollOptions.optionId],
+          });
+      }
+    });
 
     seededInitialized = true;
   } catch (error) {
-    console.error('Database seed polls failed:', error);
-    throw new Error('Database query failed. Please try again later.', { cause: error });
+    console.error('Database seed polls failed:', formatSafePgError(error));
+    throw new Error('Database query failed. Please try again later.');
   }
 }
 
@@ -299,29 +302,31 @@ export async function getUnfilteredPollsSnapshot(
   await ensureSeededPolls();
 
   try {
-    const [pollRows, countRows, voterRows] = await Promise.all([
-      db
-        .select()
-        .from(unfilteredPolls)
-        .orderBy(asc(unfilteredPolls.sortOrder), desc(unfilteredPolls.createdAt)),
-      db
-        .select({
-          pollId: unfilteredPollVotes.pollId,
-          optionId: unfilteredPollVotes.optionId,
-          count: sql<number>`count(*)::int`,
-        })
-        .from(unfilteredPollVotes)
-        .groupBy(unfilteredPollVotes.pollId, unfilteredPollVotes.optionId),
-      voterUid
-        ? db
-            .select({
-              pollId: unfilteredPollVotes.pollId,
-              optionId: unfilteredPollVotes.optionId,
-            })
-            .from(unfilteredPollVotes)
-            .where(eq(unfilteredPollVotes.voterUid, voterUid))
-        : Promise.resolve([]),
-    ]);
+    const [pollRows, countRows, voterRows] = await withDbRetry(() =>
+      Promise.all([
+        db
+          .select()
+          .from(unfilteredPolls)
+          .orderBy(asc(unfilteredPolls.sortOrder), desc(unfilteredPolls.createdAt)),
+        db
+          .select({
+            pollId: unfilteredPollVotes.pollId,
+            optionId: unfilteredPollVotes.optionId,
+            count: sql<number>`count(*)::int`,
+          })
+          .from(unfilteredPollVotes)
+          .groupBy(unfilteredPollVotes.pollId, unfilteredPollVotes.optionId),
+        voterUid
+          ? db
+              .select({
+                pollId: unfilteredPollVotes.pollId,
+                optionId: unfilteredPollVotes.optionId,
+              })
+              .from(unfilteredPollVotes)
+              .where(eq(unfilteredPollVotes.voterUid, voterUid))
+          : Promise.resolve([]),
+      ])
+    );
 
     const countMap = new Map<string, number>();
     for (const row of countRows) {
@@ -376,8 +381,8 @@ export async function getUnfilteredPollsSnapshot(
       userVotes,
     };
   } catch (error) {
-    console.error('Database load polls failed:', error);
-    throw new Error('Database query failed. Please try again later.', { cause: error });
+    console.error('Database load polls failed:', formatSafePgError(error));
+    throw new Error('Database query failed. Please try again later.');
   }
 }
 
@@ -398,11 +403,13 @@ export async function castUnfilteredPollVote(
   await ensureSeededPolls();
 
   try {
-    const rows = await db
-      .select()
-      .from(unfilteredPolls)
-      .where(eq(unfilteredPolls.id, pollId))
-      .limit(1);
+    const rows = await withDbRetry(() =>
+      db
+        .select()
+        .from(unfilteredPolls)
+        .where(eq(unfilteredPolls.id, pollId))
+        .limit(1)
+    );
 
     const poll = rows[0];
     if (!poll || poll.status !== 'active') {
@@ -432,17 +439,19 @@ export async function castUnfilteredPollVote(
       };
     }
 
-    const inserted = await db
-      .insert(unfilteredPollVotes)
-      .values({
-        pollId,
-        voterUid,
-        optionId,
-      })
-      .onConflictDoNothing({
-        target: [unfilteredPollVotes.pollId, unfilteredPollVotes.voterUid],
-      })
-      .returning({ id: unfilteredPollVotes.id });
+    const inserted = await withDbRetry(() =>
+      db
+        .insert(unfilteredPollVotes)
+        .values({
+          pollId,
+          voterUid,
+          optionId,
+        })
+        .onConflictDoNothing({
+          target: [unfilteredPollVotes.pollId, unfilteredPollVotes.voterUid],
+        })
+        .returning({ id: unfilteredPollVotes.id })
+    );
 
     const snapshot = await getUnfilteredPollsSnapshot(voterUid);
 
@@ -460,8 +469,8 @@ export async function castUnfilteredPollVote(
       snapshot,
     };
   } catch (error) {
-    console.error('Database cast poll vote failed:', error);
-    throw new Error('Database query failed. Please try again later.', { cause: error });
+    console.error('Database cast poll vote failed:', formatSafePgError(error));
+    throw new Error('Database query failed. Please try again later.');
   }
 }
 
@@ -491,28 +500,30 @@ export async function createUnfilteredPollInDb(
     const rateWindowStart = new Date(nowMs - POLL_CREATE_RATE_LIMIT_WINDOW_MS);
     const duplicateWindowStart = new Date(nowMs - 24 * 3_600_000);
 
-    const [recentActorPolls, recentSameQuestion] = await Promise.all([
-      db
-        .select({ createdAt: unfilteredPolls.createdAt })
-        .from(unfilteredPolls)
-        .where(
-          and(
-            eq(unfilteredPolls.creatorUid, actor.voterUid),
-            gte(unfilteredPolls.createdAt, rateWindowStart)
+    const [recentActorPolls, recentSameQuestion] = await withDbRetry(() =>
+      Promise.all([
+        db
+          .select({ createdAt: unfilteredPolls.createdAt })
+          .from(unfilteredPolls)
+          .where(
+            and(
+              eq(unfilteredPolls.creatorUid, actor.voterUid),
+              gte(unfilteredPolls.createdAt, rateWindowStart)
+            )
+          ),
+        db
+          .select({ id: unfilteredPolls.id })
+          .from(unfilteredPolls)
+          .where(
+            and(
+              eq(unfilteredPolls.creatorUid, actor.voterUid),
+              eq(unfilteredPolls.normalizedQuestion, payload.normalizedQuestion),
+              gte(unfilteredPolls.createdAt, duplicateWindowStart)
+            )
           )
-        ),
-      db
-        .select({ id: unfilteredPolls.id })
-        .from(unfilteredPolls)
-        .where(
-          and(
-            eq(unfilteredPolls.creatorUid, actor.voterUid),
-            eq(unfilteredPolls.normalizedQuestion, payload.normalizedQuestion),
-            gte(unfilteredPolls.createdAt, duplicateWindowStart)
-          )
-        )
-        .limit(1),
-    ]);
+          .limit(1),
+      ])
+    );
 
     const recentTimestamps = recentActorPolls.map((r) => r.createdAt.getTime());
     if (
@@ -559,44 +570,46 @@ export async function createUnfilteredPollInDb(
       baseVotes: 0,
     }));
 
-    await db.transaction(async (tx) => {
-      await tx.insert(unfilteredPolls).values({
-        id: pollId,
-        creatorUid: actor.voterUid,
-        creatorId: actor.creatorId,
-        creatorName: actor.creatorName,
-        creatorUsername: actor.creatorUsername,
-        category: payload.category,
-        durationHours: payload.durationHours,
-        expiresAt,
-        normalizedQuestion: payload.normalizedQuestion,
-        questionFr: payload.question,
-        questionEn: payload.question,
-        contextFr,
-        contextEn,
-        isQuestionOfTheDay: false,
-        sensitivity: payload.sensitivity,
-        closesLabelFr: closesLabel.fr,
-        closesLabelEn: closesLabel.en,
-        hideResultsBeforeVote: payload.hideResultsBeforeVote,
-        isClosed: false,
-        status: 'active',
-        optionsJson,
-        reactionsJson: { spark: 0, clap: 0, fire: 0 },
-        sortOrder: 0,
-        closedAt: null,
-      });
+    await withDbRetry(() =>
+      db.transaction(async (tx) => {
+        await tx.insert(unfilteredPolls).values({
+          id: pollId,
+          creatorUid: actor.voterUid,
+          creatorId: actor.creatorId,
+          creatorName: actor.creatorName,
+          creatorUsername: actor.creatorUsername,
+          category: payload.category,
+          durationHours: payload.durationHours,
+          expiresAt,
+          normalizedQuestion: payload.normalizedQuestion,
+          questionFr: payload.question,
+          questionEn: payload.question,
+          contextFr,
+          contextEn,
+          isQuestionOfTheDay: false,
+          sensitivity: payload.sensitivity,
+          closesLabelFr: closesLabel.fr,
+          closesLabelEn: closesLabel.en,
+          hideResultsBeforeVote: payload.hideResultsBeforeVote,
+          isClosed: false,
+          status: 'active',
+          optionsJson,
+          reactionsJson: { spark: 0, clap: 0, fire: 0 },
+          sortOrder: 0,
+          closedAt: null,
+        });
 
-      await tx.insert(unfilteredPollOptions).values(
-        optionsJson.map((opt, idx) => ({
-          pollId,
-          optionId: opt.id,
-          labelFr: opt.labelFr,
-          labelEn: opt.labelEn,
-          sortOrder: idx,
-        }))
-      );
-    });
+        await tx.insert(unfilteredPollOptions).values(
+          optionsJson.map((opt, idx) => ({
+            pollId,
+            optionId: opt.id,
+            labelFr: opt.labelFr,
+            labelEn: opt.labelEn,
+            sortOrder: idx,
+          }))
+        );
+      })
+    );
 
     const snapshot = await getUnfilteredPollsSnapshot(actor.voterUid);
     return {
@@ -605,7 +618,7 @@ export async function createUnfilteredPollInDb(
       snapshot,
     };
   } catch (error) {
-    console.error('Database create poll failed:', error);
-    throw new Error('Database query failed. Please try again later.', { cause: error });
+    console.error('Database create poll failed:', formatSafePgError(error));
+    throw new Error('Database query failed. Please try again later.');
   }
 }

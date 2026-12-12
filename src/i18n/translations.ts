@@ -210,8 +210,38 @@ export interface TranslationDictionary {
     shareOpinion: string;
     opinionPlaceholder: string;
     newDiscussion: string;
+    newOpenDiscussion: string;
     report: string;
     emptyDiscussions: string;
+    sortAriaLabel: string;
+    sortRecent: string;
+    sortPopular: string;
+    sortActive: string;
+    followDiscussion: string;
+    followingDiscussion: string;
+    followToastOn: string;
+    followToastOff: string;
+    replyAction: string;
+    replyPlaceholder: string;
+    sendReply: string;
+    editComment: string;
+    saveComment: string;
+    deleteComment: string;
+    editedTag: string;
+    hideContent: string;
+    blockAuthor: string;
+    hiddenToast: string;
+    blockedToast: string;
+    commentDeletedToast: string;
+    commentUpdatedToast: string;
+    loadMoreDiscussions: string;
+    loadingDiscussions: string;
+    remainingLabel: string;
+    signInToInteract: string;
+    noCommentsYet: string;
+    showThreadReplies: string;
+    hideThreadReplies: string;
+    moderationMenuAria: string;
   };
   discover: {
     title: string;
@@ -551,6 +581,11 @@ export interface TranslationDictionary {
     pollRateLimitReached: string;
     pollDuplicateRecent: string;
     pollSignInRequired: string;
+    commentTooLong: string;
+    titleTooShort: string;
+    titleTooLong: string;
+    promptTooShort: string;
+    promptTooLong: string;
   };
   pwa: {
     title: string;
@@ -926,8 +961,38 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       shareOpinion: 'Partager mon avis',
       opinionPlaceholder: 'Exprime ton point de vue de façon constructive...',
       newDiscussion: 'Lancer un débat',
+      newOpenDiscussion: 'Nouvelle discussion',
       report: 'Signaler',
       emptyDiscussions: 'Aucune discussion active pour ton profil.',
+      sortAriaLabel: 'Trier les discussions',
+      sortRecent: 'Plus récents',
+      sortPopular: 'Plus populaires',
+      sortActive: 'Plus actifs',
+      followDiscussion: 'Suivre',
+      followingDiscussion: 'Suivie',
+      followToastOn: 'Discussion suivie — tu seras notifié(e) des nouvelles réponses.',
+      followToastOff: 'Suivi de la discussion retiré.',
+      replyAction: 'Répondre',
+      replyPlaceholder: 'Écris une réponse constructive...',
+      sendReply: 'Répondre',
+      editComment: 'Modifier',
+      saveComment: 'Enregistrer',
+      deleteComment: 'Supprimer',
+      editedTag: 'modifié',
+      hideContent: 'Masquer',
+      blockAuthor: 'Bloquer',
+      hiddenToast: 'Contenu masqué de ton fil UNFILTERED.',
+      blockedToast: 'Membre bloqué — ses messages sont désormais masqués.',
+      commentDeletedToast: 'Commentaire supprimé.',
+      commentUpdatedToast: 'Commentaire modifié.',
+      loadMoreDiscussions: 'Charger plus de discussions',
+      loadingDiscussions: 'Chargement des discussions…',
+      remainingLabel: 'restantes',
+      signInToInteract: 'Connecte-toi ou choisis un profil pour participer aux discussions.',
+      noCommentsYet: 'Aucun commentaire pour le moment — lance la conversation !',
+      showThreadReplies: 'Voir les réponses',
+      hideThreadReplies: 'Masquer les réponses',
+      moderationMenuAria: 'Contrôles de modération',
     },
     discover: {
       title: 'Explorer',
@@ -1289,6 +1354,11 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         'Tu as déjà publié un sondage identique récemment.',
       pollSignInRequired:
         'Connecte-toi ou choisis un profil pour publier un sondage.',
+      commentTooLong: 'Le commentaire ne peut pas dépasser 500 caractères.',
+      titleTooShort: 'Le sujet doit contenir au moins 5 caractères.',
+      titleTooLong: 'Le sujet ne peut pas dépasser 160 caractères.',
+      promptTooShort: 'La question ouverte doit contenir au moins 8 caractères.',
+      promptTooLong: 'La question ouverte ne peut pas dépasser 600 caractères.',
     },
     pwa: {
       title: 'Installer sur mobile (PWA)',
@@ -1670,8 +1740,38 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       shareOpinion: 'Share your take',
       opinionPlaceholder: 'Share a constructive perspective...',
       newDiscussion: 'Start discussion',
+      newOpenDiscussion: 'New discussion',
       report: 'Report',
       emptyDiscussions: 'No active discussions available for your profile.',
+      sortAriaLabel: 'Sort discussions',
+      sortRecent: 'Most recent',
+      sortPopular: 'Most popular',
+      sortActive: 'Most active',
+      followDiscussion: 'Follow',
+      followingDiscussion: 'Following',
+      followToastOn: 'Following discussion — you will be notified when someone replies.',
+      followToastOff: 'Unfollowed discussion.',
+      replyAction: 'Reply',
+      replyPlaceholder: 'Write a constructive reply...',
+      sendReply: 'Reply',
+      editComment: 'Edit',
+      saveComment: 'Save',
+      deleteComment: 'Delete',
+      editedTag: 'edited',
+      hideContent: 'Hide',
+      blockAuthor: 'Block',
+      hiddenToast: 'Content hidden from your UNFILTERED feed.',
+      blockedToast: 'Member blocked — their messages are now hidden.',
+      commentDeletedToast: 'Comment deleted.',
+      commentUpdatedToast: 'Comment updated.',
+      loadMoreDiscussions: 'Load more discussions',
+      loadingDiscussions: 'Loading discussions…',
+      remainingLabel: 'remaining',
+      signInToInteract: 'Sign in or select a profile to participate in discussions.',
+      noCommentsYet: 'No replies yet — start the conversation!',
+      showThreadReplies: 'Show replies',
+      hideThreadReplies: 'Hide replies',
+      moderationMenuAria: 'Moderation controls',
     },
     discover: {
       title: 'Explore',
@@ -2033,6 +2133,11 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         'You recently published a very similar poll.',
       pollSignInRequired:
         'Sign in or select a profile to publish a poll.',
+      commentTooLong: 'Comment cannot exceed 500 characters.',
+      titleTooShort: 'Topic must be at least 5 characters.',
+      titleTooLong: 'Topic cannot exceed 160 characters.',
+      promptTooShort: 'Prompt must be at least 8 characters.',
+      promptTooLong: 'Prompt cannot exceed 600 characters.',
     },
     pwa: {
       title: 'Install on Mobile (PWA)',
