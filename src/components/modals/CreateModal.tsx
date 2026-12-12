@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { X } from 'lucide-react';
+import { Eye, X } from 'lucide-react';
 import { CreateModalTab, useVibe } from '../../context/VibeContext';
 import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
+import {
+  validateCreatePollInput,
+  type CreatePollValidationErrorKey,
+  type PollCategoryId,
+  type PollDurationHours,
+} from '../../logic/unfilteredPolls';
 import {
   getAgeGroup,
   sanitizeUserText,
@@ -11,6 +17,7 @@ import {
 } from '../../logic/vibeRules';
 import { QuestDifficulty, QuestScope, SensitivityLevel } from '../../types/vibe';
 import { EASE_SMOOTH, SPRING_SHEET, SPRING_SNAPPY } from '../ui/MotionPrimitives';
+import { PollCreatorSection } from './PollCreatorSection';
 
 export function CreateModal() {
   const {
@@ -18,11 +25,13 @@ export function CreateModal() {
     createInitialTab,
     state: { communities },
     currentUser,
+    locale,
     t,
     localize,
     closeCreate,
     createPost,
     createQuest,
+    createPoll,
     createDiscussion,
     setActivePillar,
   } = useVibe();
@@ -46,6 +55,16 @@ export function CreateModal() {
   const [questScope, setQuestScope] = useState<QuestScope>('daily');
   const [questDifficulty, setQuestDifficulty] = useState<QuestDifficulty>('easy');
 
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollContext, setPollContext] = useState('');
+  const [pollOptions, setPollOptions] = useState<string[]>(['', '']);
+  const [pollCategory, setPollCategory] = useState<PollCategoryId>('society');
+  const [pollDurationHours, setPollDurationHours] = useState<PollDurationHours>(24);
+  const [pollHideResultsBeforeVote, setPollHideResultsBeforeVote] = useState(true);
+  const [pollSensitivity, setPollSensitivity] = useState<SensitivityLevel>('standard');
+  const [pollPreviewMode, setPollPreviewMode] = useState(false);
+  const [pollSubmitting, setPollSubmitting] = useState(false);
+
   const [discTitle, setDiscTitle] = useState('');
   const [discPrompt, setDiscPrompt] = useState('');
   const [discSensitivity, setDiscSensitivity] = useState<SensitivityLevel>('standard');
@@ -56,10 +75,62 @@ export function CreateModal() {
     if (createOpen) {
       setTab(createInitialTab);
       setErrorMsg(null);
+      setPollPreviewMode(false);
+      setPollSubmitting(false);
     }
   }, [createOpen, createInitialTab]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const mapPollErrorKey = (key: CreatePollValidationErrorKey): string => {
+    switch (key) {
+      case 'questionRequired':
+        return t.validation.pollQuestionRequired;
+      case 'questionTooShort':
+        return t.validation.pollQuestionTooShort;
+      case 'questionTooLong':
+        return t.validation.pollQuestionTooLong;
+      case 'contextTooLong':
+        return t.validation.pollContextTooLong;
+      case 'optionsCountInvalid':
+        return t.validation.pollOptionsCountInvalid;
+      case 'optionEmpty':
+        return t.validation.pollOptionEmpty;
+      case 'optionTooLong':
+        return t.validation.pollOptionTooLong;
+      case 'duplicateOptions':
+        return t.validation.pollDuplicateOptions;
+      case 'invalidCategory':
+        return t.validation.pollInvalidCategory;
+      case 'invalidDuration':
+        return t.validation.pollInvalidDuration;
+      case 'unsafeContactInfo':
+        return t.validation.unsafeContactInfo;
+      case 'abusiveContent':
+        return t.validation.pollAbusiveContent;
+    }
+  };
+
+  const handleOpenPollPreview = () => {
+    setErrorMsg(null);
+    const check = validateCreatePollInput(
+      {
+        question: pollQuestion,
+        context: pollContext,
+        options: pollOptions,
+        category: pollCategory,
+        durationHours: pollDurationHours,
+        hideResultsBeforeVote: pollHideResultsBeforeVote,
+        sensitivity: isMinor ? 'standard' : pollSensitivity,
+      },
+      { forceStandardSensitivity: isMinor }
+    );
+    if (!check.ok) {
+      setErrorMsg(mapPollErrorKey(check.errorKey));
+      return;
+    }
+    setPollPreviewMode(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
@@ -106,6 +177,56 @@ export function CreateModal() {
       setQuestDesc('');
       setActivePillar('sidequest');
       closeCreate();
+      return;
+    }
+
+    if (tab === 'poll') {
+      if (pollSubmitting) return;
+      const check = validateCreatePollInput(
+        {
+          question: pollQuestion,
+          context: pollContext,
+          options: pollOptions,
+          category: pollCategory,
+          durationHours: pollDurationHours,
+          hideResultsBeforeVote: pollHideResultsBeforeVote,
+          sensitivity: isMinor ? 'standard' : pollSensitivity,
+        },
+        { forceStandardSensitivity: isMinor }
+      );
+      if (!check.ok) {
+        setErrorMsg(mapPollErrorKey(check.errorKey));
+        return;
+      }
+
+      setPollSubmitting(true);
+      try {
+        const result = await createPoll({
+          question: pollQuestion,
+          context: pollContext,
+          options: pollOptions,
+          category: pollCategory,
+          durationHours: pollDurationHours,
+          hideResultsBeforeVote: pollHideResultsBeforeVote,
+          sensitivity: isMinor ? 'standard' : pollSensitivity,
+        });
+        if (!result.ok) {
+          setErrorMsg(result.errorMessage || t.validation.requiredText);
+          return;
+        }
+        setPollQuestion('');
+        setPollContext('');
+        setPollOptions(['', '']);
+        setPollCategory('society');
+        setPollDurationHours(24);
+        setPollHideResultsBeforeVote(true);
+        setPollSensitivity('standard');
+        setPollPreviewMode(false);
+        setActivePillar('unfiltered');
+        closeCreate();
+      } finally {
+        setPollSubmitting(false);
+      }
       return;
     }
 
@@ -157,63 +278,68 @@ export function CreateModal() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.97 }}
             transition={SPRING_SHEET}
-            className="w-full md:max-w-lg max-h-[85dvh] overflow-y-auto rounded-t-3xl md:rounded-2xl bg-white dark:bg-[#201D3A] border border-black/10 dark:border-white/10 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:pb-6 space-y-5 shadow-lg md:shadow-2xl"
+            className="w-full md:max-w-xl max-h-[88dvh] flex flex-col overflow-hidden rounded-t-3xl md:rounded-2xl bg-white dark:bg-[#201D3A] border-2 border-[#14141F] dark:border-white/20 shadow-[0_-4px_24px_rgba(0,0,0,0.2)] md:shadow-[6px_6px_0_#14141F]"
           >
-            <div className="flex items-center justify-between gap-4">
-              <h2 id="create-modal-title" className="font-display text-lg font-bold">
-                {t.modals.createTitle}
-              </h2>
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.92 }}
-                transition={SPRING_SNAPPY}
-                onClick={closeCreate}
-                aria-label={t.pwa.close}
-                className="min-h-[44px] min-w-[44px] rounded-xl inline-flex items-center justify-center hover:bg-slate-100 dark:hover:bg-[#282447] cursor-pointer touch-manipulation active:scale-95 transition-transform duration-100"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </motion.button>
+            <div className="shrink-0 px-5 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-3.5 space-y-3 border-b-2 border-[#14141F]/10 dark:border-white/10">
+              <div className="flex items-center justify-between gap-4">
+                <h2 id="create-modal-title" className="font-display text-lg font-bold">
+                  {tab === 'poll' ? t.modals.pollCreatorTitle : t.modals.createTitle}
+                </h2>
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.92 }}
+                  transition={SPRING_SNAPPY}
+                  onClick={closeCreate}
+                  aria-label={t.pwa.close}
+                  className="min-h-[44px] min-w-[44px] rounded-xl inline-flex items-center justify-center hover:bg-slate-100 dark:hover:bg-[#282447] cursor-pointer touch-manipulation active:scale-95 transition-transform duration-100"
+                >
+                  <X className="w-5 h-5" aria-hidden="true" />
+                </motion.button>
+              </div>
+
+              {/* Segmented Type Selector */}
+              <div className="flex sm:grid sm:grid-cols-4 gap-1 p-1 rounded-xl border-2 border-[#14141F]/15 dark:border-white/15 bg-[#FAF6F0] dark:bg-[#17152B] overflow-x-auto flex-nowrap scrollbar-none">
+                {(
+                  [
+                    { id: 'post', label: t.modals.tabPost },
+                    { id: 'quest', label: t.modals.tabQuest },
+                    { id: 'poll', label: t.modals.tabPoll },
+                    { id: 'discussion', label: t.modals.tabDiscussion },
+                  ] as const
+                ).map((item) => {
+                  const active = tab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setTab(item.id);
+                        setErrorMsg(null);
+                        setPollPreviewMode(false);
+                      }}
+                      className={`relative min-h-[44px] min-w-[44px] shrink-0 sm:shrink px-3 sm:px-2 py-1.5 rounded-lg text-xs font-bold transition-[color,background-color,border-color,transform] duration-100 cursor-pointer whitespace-nowrap touch-manipulation active:scale-95 ${
+                        active
+                          ? 'text-white'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-[#17152B] dark:hover:text-white'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="create-tab-pill"
+                          transition={SPRING_SNAPPY}
+                          aria-hidden="true"
+                          className="absolute inset-0 rounded-lg bg-[#14141F] dark:bg-[#6E44FF]"
+                        />
+                      )}
+                      <span className="relative z-10">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* Segmented Type Selector */}
-            <div className="flex sm:grid sm:grid-cols-3 gap-1 p-1 rounded-xl bg-[#F6F6FB] dark:bg-[#17152B] overflow-x-auto flex-nowrap scrollbar-none">
-              {(
-                [
-                  { id: 'post', label: t.modals.tabPost },
-                  { id: 'quest', label: t.modals.tabQuest },
-                  { id: 'discussion', label: t.modals.tabDiscussion },
-                ] as const
-              ).map((item) => {
-                const active = tab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setTab(item.id);
-                      setErrorMsg(null);
-                    }}
-                    className={`relative min-h-[44px] min-w-[44px] shrink-0 sm:shrink px-3 sm:px-2 py-1.5 rounded-lg text-xs font-medium transition-[color,background-color,border-color,transform] duration-100 cursor-pointer whitespace-nowrap sm:truncate touch-manipulation active:scale-95 ${
-                      active
-                        ? 'text-white'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-[#17152B] dark:hover:text-white'
-                    }`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="create-tab-pill"
-                        transition={SPRING_SNAPPY}
-                        aria-hidden="true"
-                        className="absolute inset-0 rounded-lg bg-[#7657F6]"
-                      />
-                    )}
-                    <span className="relative z-10">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+              <div className="flex-1 overflow-y-auto px-5 py-4 sm:px-6 space-y-4">
               {tab === 'post' && (
                 <>
                   <div className="space-y-1.5">
@@ -327,6 +453,41 @@ export function CreateModal() {
                 </>
               )}
 
+              {tab === 'poll' && (
+                <PollCreatorSection
+                  currentUser={currentUser}
+                  locale={locale}
+                  t={t}
+                  isMinor={isMinor}
+                  previewMode={pollPreviewMode}
+                  onExitPreview={() => setPollPreviewMode(false)}
+                  question={pollQuestion}
+                  onQuestionChange={(v) => {
+                    setPollQuestion(v);
+                    if (errorMsg) setErrorMsg(null);
+                  }}
+                  context={pollContext}
+                  onContextChange={(v) => {
+                    setPollContext(v);
+                    if (errorMsg) setErrorMsg(null);
+                  }}
+                  options={pollOptions}
+                  onOptionsChange={(opts) => {
+                    setPollOptions(opts);
+                    if (errorMsg) setErrorMsg(null);
+                  }}
+                  category={pollCategory}
+                  onCategoryChange={setPollCategory}
+                  durationHours={pollDurationHours}
+                  onDurationChange={setPollDurationHours}
+                  hideResultsBeforeVote={pollHideResultsBeforeVote}
+                  onHideResultsChange={setPollHideResultsBeforeVote}
+                  sensitivity={pollSensitivity}
+                  onSensitivityChange={setPollSensitivity}
+                  vibeurBadgeAria={t.sidequest.vibeurBadgeAria}
+                />
+              )}
+
               {tab === 'discussion' && (
                 <>
                   <div className="space-y-1.5">
@@ -372,28 +533,54 @@ export function CreateModal() {
                 </>
               )}
 
-              {errorMsg && (
-                <p role="alert" className="text-xs font-medium text-[#C81E4B] dark:text-[#FF7A96]">
-                  {errorMsg}
-                </p>
-              )}
+              </div>
 
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={closeCreate}
-                  className="min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl border border-black/10 dark:border-white/15 text-sm font-medium cursor-pointer touch-manipulation active:scale-95 transition-transform duration-100"
-                >
-                  {t.modals.cancel}
-                </button>
-                <motion.button
-                  type="submit"
-                  whileTap={{ scale: 0.97 }}
-                  transition={SPRING_SNAPPY}
-                  className="min-h-[44px] min-w-[44px] px-5 py-2 rounded-xl bg-gradient-to-r from-[#7657F6] to-[#6241E8] hover:from-[#6B4AF0] hover:to-[#5635DC] text-white text-sm font-medium cursor-pointer touch-manipulation active:scale-95 transition-transform duration-100 shadow-[0_6px_18px_-6px_rgba(98,65,232,0.5)]"
-                >
-                  {t.modals.submit}
-                </motion.button>
+              <div className="shrink-0 px-5 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-4 border-t-2 border-[#14141F]/10 dark:border-white/10 bg-white dark:bg-[#201D3A] space-y-2.5">
+                {errorMsg && (
+                  <p
+                    role="alert"
+                    className="rounded-xl border-2 border-[#C81E4B] bg-[#FFF0F3] dark:bg-[#3A1624] px-3.5 py-2.5 text-xs font-semibold text-[#C81E4B] dark:text-[#FF7A96]"
+                  >
+                    {errorMsg}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={closeCreate}
+                    className="min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl border-2 border-[#14141F]/25 dark:border-white/20 text-sm font-semibold cursor-pointer touch-manipulation active:scale-95 transition-transform duration-100"
+                  >
+                    {t.modals.cancel}
+                  </button>
+
+                  {tab === 'poll' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        pollPreviewMode ? setPollPreviewMode(false) : handleOpenPollPreview()
+                      }
+                      className="min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-[#FFD659] hover:bg-[#FCCB3B] text-[#14141F] text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer touch-manipulation shadow-[2px_2px_0_#14141F] active:scale-95 transition-transform duration-100"
+                    >
+                      <Eye className="w-4 h-4" aria-hidden="true" />
+                      <span>{pollPreviewMode ? t.modals.editPoll : t.modals.previewPoll}</span>
+                    </button>
+                  )}
+
+                  <motion.button
+                    type="submit"
+                    disabled={tab === 'poll' && pollSubmitting}
+                    whileTap={{ scale: 0.97 }}
+                    transition={SPRING_SNAPPY}
+                    className="vibe-btn-brutal min-h-[44px] min-w-[44px] px-5 py-2 rounded-xl bg-[#FF7A59] hover:bg-[#F26644] text-[#14141F] text-sm font-bold cursor-pointer touch-manipulation disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {tab === 'poll'
+                      ? pollSubmitting
+                        ? t.modals.publishingPoll
+                        : t.modals.publishPoll
+                      : t.modals.submit}
+                  </motion.button>
+                </div>
               </div>
             </form>
           </motion.div>

@@ -14,6 +14,7 @@ import {
 } from '../logic/vibeRules';
 import type { ProfileCustomizationDraft } from '../logic/profileCustomization';
 import { evaluateSafetyAccess, type UserSafetySettings } from '../logic/safetyPolicy';
+import type { PollsSnapshotResponse } from '../logic/unfilteredPolls';
 import {
   DirectMessageAttachment,
   PostAttachments,
@@ -248,6 +249,13 @@ export function useVibeStore() {
     dispatch({ type: 'VOTE_POLL', pollId, optionId });
   }, []);
 
+  const hydrateUnfilteredPolls = useCallback(
+    (profileId: string, snapshot: PollsSnapshotResponse) => {
+      dispatch({ type: 'HYDRATE_UNFILTERED_POLLS', profileId, snapshot });
+    },
+    []
+  );
+
   const createDiscussion = useCallback(
     (
       title: string,
@@ -422,6 +430,7 @@ export function useVibeStore() {
     reactToPost,
     addComment,
     votePoll,
+    hydrateUnfilteredPolls,
     reactToDiscussion,
     createDiscussion,
     toggleInterest,

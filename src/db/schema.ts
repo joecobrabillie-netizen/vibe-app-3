@@ -119,6 +119,75 @@ export const safetyReports = pgTable('safety_reports', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+export interface DbPollOptionConfig {
+  id: string;
+  labelFr: string;
+  labelEn: string;
+  baseVotes: number;
+}
+
+export const unfilteredPolls = pgTable('unfiltered_polls', {
+  id: text('id').primaryKey(),
+  creatorUid: text('creator_uid'),
+  creatorId: text('creator_id'),
+  creatorName: text('creator_name').notNull().default('Équipe VIBE'),
+  creatorUsername: text('creator_username').notNull().default('vibe.editorial'),
+  category: text('category').notNull().default('society'),
+  durationHours: integer('duration_hours').notNull().default(24),
+  expiresAt: timestamp('expires_at'),
+  normalizedQuestion: text('normalized_question').notNull().default(''),
+  questionFr: text('question_fr').notNull(),
+  questionEn: text('question_en').notNull(),
+  contextFr: text('context_fr').notNull().default(''),
+  contextEn: text('context_en').notNull().default(''),
+  isQuestionOfTheDay: boolean('is_question_of_the_day').notNull().default(false),
+  sensitivity: text('sensitivity').notNull().default('standard'),
+  closesLabelFr: text('closes_label_fr').notNull().default(''),
+  closesLabelEn: text('closes_label_en').notNull().default(''),
+  hideResultsBeforeVote: boolean('hide_results_before_vote').notNull().default(true),
+  isClosed: boolean('is_closed').notNull().default(false),
+  status: text('status').notNull().default('active'),
+  optionsJson: jsonb('options_json').$type<DbPollOptionConfig[]>().notNull(),
+  reactionsJson: jsonb('reactions_json')
+    .$type<{ spark: number; clap: number; fire: number }>()
+    .notNull()
+    .default({ spark: 0, clap: 0, fire: 0 }),
+  sortOrder: integer('sort_order').notNull().default(0),
+  closedAt: timestamp('closed_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const unfilteredPollOptions = pgTable(
+  'unfiltered_poll_options',
+  {
+    id: serial('id').primaryKey(),
+    pollId: text('poll_id').notNull(),
+    optionId: text('option_id').notNull(),
+    labelFr: text('label_fr').notNull(),
+    labelEn: text('label_en').notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('unfiltered_poll_options_poll_opt_idx').on(table.pollId, table.optionId),
+  ]
+);
+
+export const unfilteredPollVotes = pgTable(
+  'unfiltered_poll_votes',
+  {
+    id: serial('id').primaryKey(),
+    pollId: text('poll_id').notNull(),
+    voterUid: text('voter_uid').notNull(),
+    optionId: text('option_id').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('unfiltered_poll_votes_poll_voter_idx').on(table.pollId, table.voterUid),
+  ]
+);
+
 export type UserProfileRow = typeof userProfiles.$inferSelect;
 export type NewUserProfileRow = typeof userProfiles.$inferInsert;
 export type XpEventRow = typeof xpEvents.$inferSelect;
@@ -127,3 +196,6 @@ export type UserBadgeRow = typeof userBadges.$inferSelect;
 export type UserSafetySettingsRow = typeof userSafetySettings.$inferSelect;
 export type UserBlockRow = typeof userBlocks.$inferSelect;
 export type SafetyReportRow = typeof safetyReports.$inferSelect;
+export type UnfilteredPollRow = typeof unfilteredPolls.$inferSelect;
+export type UnfilteredPollOptionRow = typeof unfilteredPollOptions.$inferSelect;
+export type UnfilteredPollVoteRow = typeof unfilteredPollVotes.$inferSelect;

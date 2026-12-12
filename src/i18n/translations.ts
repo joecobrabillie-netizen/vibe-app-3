@@ -179,6 +179,26 @@ export interface TranslationDictionary {
     subtitle: string;
     qotdLabel: string;
     pollsTitle: string;
+    pollsSectionHeading: string;
+    pollsFilterAriaLabel: string;
+    filterAll: string;
+    filterActive: string;
+    filterClosed: string;
+    activePollTag: string;
+    closedBadge: string;
+    closedNotice: string;
+    hiddenResultsNotice: string;
+    openResultsNotice: string;
+    yourVoteTag: string;
+    leadingOptionTag: string;
+    signInToVote: string;
+    alreadyVotedError: string;
+    voteError: string;
+    submittingVote: string;
+    emptyPolls: string;
+    byCreator: string;
+    allCategories: string;
+    categoryFilterAriaLabel: string;
     discussionsTitle: string;
     totalVotes: string;
     voted: string;
@@ -457,7 +477,32 @@ export interface TranslationDictionary {
     createTitle: string;
     tabPost: string;
     tabQuest: string;
+    tabPoll: string;
     tabDiscussion: string;
+    pollCreatorTitle: string;
+    pollQuestionLabel: string;
+    pollQuestionPlaceholder: string;
+    pollContextLabel: string;
+    pollContextPlaceholder: string;
+    pollOptionsLabel: string;
+    pollOptionPlaceholder: string;
+    addPollOption: string;
+    removePollOption: string;
+    pollCategoryLabel: string;
+    pollDurationLabel: string;
+    pollVisibilityLabel: string;
+    pollVisibilityAfterVote: string;
+    pollVisibilityAfterVoteHint: string;
+    pollVisibilityImmediate: string;
+    pollVisibilityImmediateHint: string;
+    previewPoll: string;
+    editPoll: string;
+    publishPoll: string;
+    publishingPoll: string;
+    pollPreviewBanner: string;
+    pollPublishedToast: string;
+    pollCreatorAttribution: string;
+    pollAntiAbuseHint: string;
     questTitleLabel: string;
     questDescLabel: string;
     questScopeLabel: string;
@@ -492,6 +537,20 @@ export interface TranslationDictionary {
     rateLimitReached: string;
     dmNotAllowed: string;
     commentsRestricted: string;
+    pollQuestionRequired: string;
+    pollQuestionTooShort: string;
+    pollQuestionTooLong: string;
+    pollContextTooLong: string;
+    pollOptionsCountInvalid: string;
+    pollOptionEmpty: string;
+    pollOptionTooLong: string;
+    pollDuplicateOptions: string;
+    pollInvalidCategory: string;
+    pollInvalidDuration: string;
+    pollAbusiveContent: string;
+    pollRateLimitReached: string;
+    pollDuplicateRecent: string;
+    pollSignInRequired: string;
   };
   pwa: {
     title: string;
@@ -836,9 +895,29 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       subtitle: 'Questions du jour, sondages en direct et débats modérés.',
       qotdLabel: 'Question du jour',
       pollsTitle: 'Sondages actifs',
+      pollsSectionHeading: 'Sondages & Question du jour',
+      pollsFilterAriaLabel: 'Filtrer les sondages',
+      filterAll: 'Tous',
+      filterActive: 'Actifs',
+      filterClosed: 'Terminés',
+      activePollTag: 'Sondage actif',
+      closedBadge: 'Sondage terminé',
+      closedNotice: 'Sondage clôturé — les votes sont fermés, résultats finaux affichés.',
+      hiddenResultsNotice: 'Résultats masqués jusqu’à ton vote pour éviter tout biais.',
+      openResultsNotice: 'Résultats en direct · Clique sur une réponse pour enregistrer ton vote unique.',
+      yourVoteTag: 'Ton vote',
+      leadingOptionTag: 'En tête',
+      signInToVote: 'Connecte-toi ou choisis un profil pour voter sur ce sondage.',
+      alreadyVotedError: 'Tu as déjà voté sur ce sondage (un seul vote autorisé).',
+      voteError: 'Impossible d’enregistrer ton vote pour le moment.',
+      submittingVote: 'Enregistrement…',
+      emptyPolls: 'Aucun sondage dans cette catégorie.',
+      byCreator: 'Par',
+      allCategories: 'Toutes catégories',
+      categoryFilterAriaLabel: 'Filtrer par catégorie',
       discussionsTitle: 'Discussions ouvertes',
       totalVotes: 'votes',
-      voted: 'Vote enregistré',
+      voted: 'Vote enregistré — un seul vote par membre',
       votePrompt: 'Clique sur une option pour voter',
       moderatedLabel: 'Espace modéré',
       matureBadge: '18-30 ans',
@@ -1128,9 +1207,34 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
     },
     modals: {
       createTitle: 'Créer sur VIBE',
-      tabPost: 'Publication VIBE',
-      tabQuest: 'Quête SIDEQUEST',
-      tabDiscussion: 'Débat UNFILTERED',
+      tabPost: 'Publication',
+      tabQuest: 'Quête',
+      tabPoll: 'Sondage',
+      tabDiscussion: 'Débat',
+      pollCreatorTitle: 'Nouveau sondage UNFILTERED',
+      pollQuestionLabel: 'Question du sondage',
+      pollQuestionPlaceholder: 'Ex : Quel format préfères-tu pour les ateliers créatifs du jeudi ?',
+      pollContextLabel: 'Précision ou contexte (optionnel)',
+      pollContextPlaceholder: 'Explique brièvement l’objectif ou le contexte de ce sondage...',
+      pollOptionsLabel: 'Réponses possibles (2 à 6)',
+      pollOptionPlaceholder: 'Réponse',
+      addPollOption: 'Ajouter une réponse',
+      removePollOption: 'Supprimer cette réponse',
+      pollCategoryLabel: 'Catégorie',
+      pollDurationLabel: 'Durée de publication',
+      pollVisibilityLabel: 'Visibilité des résultats',
+      pollVisibilityAfterVote: 'Après le vote',
+      pollVisibilityAfterVoteHint: 'Masque les pourcentages avant le vote pour éviter tout biais.',
+      pollVisibilityImmediate: 'Immédiatement',
+      pollVisibilityImmediateHint: 'Affiche la progression en direct dès la publication.',
+      previewPoll: 'Prévisualiser',
+      editPoll: 'Modifier',
+      publishPoll: 'Publier le sondage',
+      publishingPoll: 'Publication…',
+      pollPreviewBanner: 'Aperçu en direct tel qu’il apparaîtra sur UNFILTERED',
+      pollPublishedToast: 'Sondage publié sur UNFILTERED !',
+      pollCreatorAttribution: 'Publié par',
+      pollAntiAbuseHint: 'Protection active : sans liens externes, max 3 sondages / 10 min.',
       questTitleLabel: 'Titre de la quête',
       questDescLabel: 'Objectif & instructions',
       questScopeLabel: 'Portée',
@@ -1167,6 +1271,24 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       dmNotAllowed: 'La messagerie directe avec ce membre est restreinte par les règles de sécurité.',
       commentsRestricted:
         'Les commentaires sur cette publication sont restreints par les paramètres de sécurité de l’auteur.',
+      pollQuestionRequired: 'Écris une question pour ton sondage.',
+      pollQuestionTooShort: 'La question doit contenir au moins 8 caractères.',
+      pollQuestionTooLong: 'La question ne peut pas dépasser 180 caractères.',
+      pollContextTooLong: 'Le contexte ne peut pas dépasser 200 caractères.',
+      pollOptionsCountInvalid: 'Ajoute entre 2 et 6 réponses possibles.',
+      pollOptionEmpty: 'Chaque réponse proposée doit contenir du texte.',
+      pollOptionTooLong: 'Chaque réponse est limitée à 80 caractères.',
+      pollDuplicateOptions: 'Chaque réponse proposée doit être différente.',
+      pollInvalidCategory: 'Choisis une catégorie valide.',
+      pollInvalidDuration: 'Choisis une durée de publication valide.',
+      pollAbusiveContent:
+        'Ce contenu enfreint les règles de bienveillance ou anti-spam de VIBE.',
+      pollRateLimitReached:
+        'Protection anti-spam : maximum 3 sondages toutes les 10 minutes.',
+      pollDuplicateRecent:
+        'Tu as déjà publié un sondage identique récemment.',
+      pollSignInRequired:
+        'Connecte-toi ou choisis un profil pour publier un sondage.',
     },
     pwa: {
       title: 'Installer sur mobile (PWA)',
@@ -1517,9 +1639,29 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       subtitle: 'Questions of the day, live polls, and moderated discussions.',
       qotdLabel: 'Question of the Day',
       pollsTitle: 'Active Polls',
+      pollsSectionHeading: 'Polls & Question of the Day',
+      pollsFilterAriaLabel: 'Filter polls',
+      filterAll: 'All',
+      filterActive: 'Active',
+      filterClosed: 'Ended',
+      activePollTag: 'Active Poll',
+      closedBadge: 'Poll Ended',
+      closedNotice: 'Poll closed — voting has ended, final results shown.',
+      hiddenResultsNotice: 'Results stay hidden until you vote to prevent bias.',
+      openResultsNotice: 'Live results · Click an option to cast your single vote.',
+      yourVoteTag: 'Your vote',
+      leadingOptionTag: 'Leading',
+      signInToVote: 'Sign in or pick a profile to vote on this poll.',
+      alreadyVotedError: 'You have already voted on this poll (one vote per member).',
+      voteError: 'Unable to record your vote right now.',
+      submittingVote: 'Saving vote…',
+      emptyPolls: 'No polls in this category.',
+      byCreator: 'By',
+      allCategories: 'All categories',
+      categoryFilterAriaLabel: 'Filter by category',
       discussionsTitle: 'Open Discussions',
       totalVotes: 'votes',
-      voted: 'Vote recorded',
+      voted: 'Vote recorded — one vote per member',
       votePrompt: 'Select an option to vote',
       moderatedLabel: 'Moderated space',
       matureBadge: '18-30',
@@ -1809,9 +1951,34 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
     },
     modals: {
       createTitle: 'Create on VIBE',
-      tabPost: 'VIBE Post',
-      tabQuest: 'SIDEQUEST Mission',
-      tabDiscussion: 'UNFILTERED Topic',
+      tabPost: 'Post',
+      tabQuest: 'Quest',
+      tabPoll: 'Poll',
+      tabDiscussion: 'Topic',
+      pollCreatorTitle: 'New UNFILTERED Poll',
+      pollQuestionLabel: 'Poll question',
+      pollQuestionPlaceholder: 'e.g. Which format do you prefer for Thursday creative workshops?',
+      pollContextLabel: 'Context note (optional)',
+      pollContextPlaceholder: 'Briefly share the goal or framing behind this poll...',
+      pollOptionsLabel: 'Answer choices (2 to 6)',
+      pollOptionPlaceholder: 'Choice',
+      addPollOption: 'Add an answer',
+      removePollOption: 'Remove this answer',
+      pollCategoryLabel: 'Category',
+      pollDurationLabel: 'Publication duration',
+      pollVisibilityLabel: 'Results visibility',
+      pollVisibilityAfterVote: 'After voting',
+      pollVisibilityAfterVoteHint: 'Hides percentages until members vote to avoid bias.',
+      pollVisibilityImmediate: 'Immediately',
+      pollVisibilityImmediateHint: 'Displays live progress as soon as published.',
+      previewPoll: 'Preview',
+      editPoll: 'Edit',
+      publishPoll: 'Publish poll',
+      publishingPoll: 'Publishing…',
+      pollPreviewBanner: 'Live preview as it will appear in UNFILTERED',
+      pollPublishedToast: 'Poll published to UNFILTERED!',
+      pollCreatorAttribution: 'Published by',
+      pollAntiAbuseHint: 'Safety active: no external links, max 3 polls / 10 min.',
       questTitleLabel: 'Quest title',
       questDescLabel: 'Goal & instructions',
       questScopeLabel: 'Scope',
@@ -1848,6 +2015,24 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       dmNotAllowed: 'Direct messaging with this member is restricted by safety settings.',
       commentsRestricted:
         'Comments on this post are restricted by the author’s safety settings.',
+      pollQuestionRequired: 'Please write a question for your poll.',
+      pollQuestionTooShort: 'Poll question must be at least 8 characters.',
+      pollQuestionTooLong: 'Poll question cannot exceed 180 characters.',
+      pollContextTooLong: 'Context note cannot exceed 200 characters.',
+      pollOptionsCountInvalid: 'Add between 2 and 6 answer choices.',
+      pollOptionEmpty: 'Every answer choice must contain text.',
+      pollOptionTooLong: 'Each answer choice is limited to 80 characters.',
+      pollDuplicateOptions: 'Answer choices must be distinct.',
+      pollInvalidCategory: 'Please select a valid category.',
+      pollInvalidDuration: 'Please select a valid publication duration.',
+      pollAbusiveContent:
+        'This content violates VIBE respectful community or anti-spam rules.',
+      pollRateLimitReached:
+        'Anti-spam protection: maximum 3 polls every 10 minutes.',
+      pollDuplicateRecent:
+        'You recently published a very similar poll.',
+      pollSignInRequired:
+        'Sign in or select a profile to publish a poll.',
     },
     pwa: {
       title: 'Install on Mobile (PWA)',

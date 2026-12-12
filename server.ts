@@ -33,11 +33,25 @@ import {
   type SafetyAccessAction,
 } from './src/logic/safetyPolicy.ts';
 import { getAgeGroup } from './src/logic/vibeRules.ts';
+import {
+  castUnfilteredPollVote,
+  createUnfilteredPollInDb,
+  getUnfilteredPollsSnapshot,
+} from './src/db/polls.ts';
+import {
+  validateCreatePollInput,
+  validatePollVoteInput,
+} from './src/logic/unfilteredPolls.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const ALLOWED_DEMO_PROFILE_IDS = new Set(['user_maya', 'user_leo', 'user_sora']);
+const DEMO_PROFILE_CREATOR_INFO: Record<string, { name: string; username: string }> = {
+  user_maya: { name: 'Maya', username: 'maya.studio' },
+  user_leo: { name: 'Léo', username: 'leo.skates' },
+  user_sora: { name: 'Sora', username: 'sora.admin' },
+};
 
 function parseDraftBody(body: unknown): ProfileCustomizationDraft | null {
   if (!body || typeof body !== 'object') return null;
@@ -547,6 +561,204 @@ async function startServer() {
     } catch (error: unknown) {
       console.error('POST /api/safety/enforce error:', error);
       res.status(500).json({ allowed: false, error: 'Unable to evaluate safety policy.' });
+    }
+  });
+
+  // --- UNFILTERED POLLS ROUTES (PostgreSQL multi-user persistence & single-vote enforcement) ---
+  const sendVoteResult = (
+    res: express.Response,
+    result: Awaited<ReturnType<typeof castUnfilteredPollVote>>
+  ) => {
+    if (result.ok) {
+      res.json({ snapshot: result.snapshot });
+      return;
+    }
+    const statusMap: Record<string, number> = {
+      already_voted: 409,
+      poll_closed: 403,
+      poll_not_found: 404,
+      invalid_option: 400,
+    };
+    const status = statusMap[result.code] ?? 400;
+    res.status(status).json({
+      error: result.error,
+      code: result.code,
+      ...(result.snapshot ? { snapshot: result.snapshot } : {}),
+    });
+  };
+
+  app.get('/api/unfiltered/polls/public', async (_req, res) => {
+    try {
+      const snapshot = await getUnfilteredPollsSnapshot(null);
+      res.json({ snapshot });
+    } catch (error: unknown) {
+      console.error('GET /api/unfiltered/polls/public error:', error);
+      res.status(500).json({ error: 'Unable to load polls.' });
+    }
+  });
+
+  app.get('/api/unfiltered/polls/me', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const snapshot = await getUnfilteredPollsSnapshot(req.user!.uid);
+      res.json({ snapshot });
+    } catch (error: unknown) {
+      console.error('GET /api/unfiltered/polls/me error:', error);
+      res.status(500).json({ error: 'Unable to load polls.' });
+    }
+  });
+
+  app.post('/api/unfiltered/polls/me/:pollId/vote', requireAuth, async (req: AuthRequest, res) => {
+    const check = validatePollVoteInput(
+      req.params.pollId,
+      (req.body as { optionId?: unknown } | undefined)?.optionId
+    );
+    if (!check.ok || !check.pollId || !check.optionId) {
+      res.status(400).json({ error: check.error || 'Invalid vote payload.', code: 'invalid_option' });
+      return;
+    }
+    try {
+      const result = await castUnfilteredPollVote(req.user!.uid, check.pollId, check.optionId);
+      sendVoteResult(res, result);
+    } catch (error: unknown) {
+      console.error('POST /api/unfiltered/polls/me/vote error:', error);
+      res.status(500).json({ error: 'Unable to record vote.' });
+    }
+  });
+
+  app.get('/api/unfiltered/polls/demo/:profileId', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const snapshot = await getUnfilteredPollsSnapshot(`demo:${profileId}`);
+      res.json({ snapshot });
+    } catch (error: unknown) {
+      console.error('GET /api/unfiltered/polls/demo error:', error);
+      res.status(500).json({ error: 'Unable to load demo polls.' });
+    }
+  });
+
+  const sendCreatePollResult = (
+    res: express.Response,
+    result: Awaited<ReturnType<typeof createUnfilteredPollInDb>>
+  ) => {
+    if (result.ok) {
+      res.status(201).json({ pollId: result.pollId, snapshot: result.snapshot });
+      return;
+    }
+    const status = result.code === 'rate_limit_reached' ? 429 : 409;
+    res.status(status).json({ error: result.error, code: result.code });
+  };
+
+  app.post('/api/unfiltered/polls/me', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const [profileRow, safetyRec] = await Promise.all([
+        getUserProfileByUid(uid),
+        getUserSafetyRecord(uid),
+      ]);
+      const bodyRaw = (req.body ?? {}) as Record<string, unknown>;
+      const fallbackName =
+        typeof bodyRaw.creatorName === 'string' && bodyRaw.creatorName.trim().length > 0
+          ? bodyRaw.creatorName.trim().slice(0, 48)
+          : req.user?.name || 'Membre VIBE';
+      const fallbackUsername =
+        typeof bodyRaw.creatorUsername === 'string' && bodyRaw.creatorUsername.trim().length > 0
+          ? bodyRaw.creatorUsername.trim().slice(0, 32)
+          : 'membre.vibe';
+      const isMinor =
+        !safetyRec.storedBirthDate ||
+        getAgeGroup(safetyRec.storedBirthDate).ageGroup === '15-17';
+
+      const check = validateCreatePollInput(req.body, {
+        forceStandardSensitivity: isMinor,
+      });
+      if (!check.ok) {
+        res.status(400).json({ error: check.error, code: check.errorKey, errorKey: check.errorKey });
+        return;
+      }
+
+      const result = await createUnfilteredPollInDb(
+        {
+          voterUid: uid,
+          creatorId: uid,
+          creatorName: profileRow?.displayName || fallbackName,
+          creatorUsername: profileRow?.username || fallbackUsername,
+        },
+        check.value
+      );
+      sendCreatePollResult(res, result);
+    } catch (error: unknown) {
+      console.error('POST /api/unfiltered/polls/me error:', error);
+      res.status(500).json({ error: 'Unable to publish poll.' });
+    }
+  });
+
+  app.post('/api/unfiltered/polls/demo/:profileId', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const birthDate = DEMO_AUTHORITATIVE_BIRTHDATES[profileId];
+      const isMinor = getAgeGroup(birthDate).ageGroup === '15-17';
+      const check = validateCreatePollInput(req.body, {
+        forceStandardSensitivity: isMinor,
+      });
+      if (!check.ok) {
+        res.status(400).json({ error: check.error, code: check.errorKey, errorKey: check.errorKey });
+        return;
+      }
+
+      const profileRow = await getUserProfileByUid(`demo:${profileId}`);
+      const defaults = DEMO_PROFILE_CREATOR_INFO[profileId] ?? {
+        name: 'Membre VIBE',
+        username: 'membre.vibe',
+      };
+
+      const result = await createUnfilteredPollInDb(
+        {
+          voterUid: `demo:${profileId}`,
+          creatorId: profileId,
+          creatorName: profileRow?.displayName || defaults.name,
+          creatorUsername: profileRow?.username || defaults.username,
+        },
+        check.value
+      );
+      sendCreatePollResult(res, result);
+    } catch (error: unknown) {
+      console.error('POST /api/unfiltered/polls/demo error:', error);
+      res.status(500).json({ error: 'Unable to publish demo poll.' });
+    }
+  });
+
+  app.post('/api/unfiltered/polls/demo/:profileId/:pollId/vote', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    const check = validatePollVoteInput(
+      req.params.pollId,
+      (req.body as { optionId?: unknown } | undefined)?.optionId
+    );
+    if (!check.ok || !check.pollId || !check.optionId) {
+      res.status(400).json({ error: check.error || 'Invalid vote payload.', code: 'invalid_option' });
+      return;
+    }
+    try {
+      const result = await castUnfilteredPollVote(
+        `demo:${profileId}`,
+        check.pollId,
+        check.optionId
+      );
+      sendVoteResult(res, result);
+    } catch (error: unknown) {
+      console.error('POST /api/unfiltered/polls/demo/vote error:', error);
+      res.status(500).json({ error: 'Unable to record demo vote.' });
     }
   });
 

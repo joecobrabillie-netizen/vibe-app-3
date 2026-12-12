@@ -32,7 +32,7 @@ export function TopNav() {
       activePillar === 'sidequest'
         ? 'quest'
         : activePillar === 'unfiltered'
-        ? 'discussion'
+        ? 'poll'
         : 'post'
     );
   };

@@ -10,7 +10,7 @@ const isoHoursAgo = (hours: number): string =>
   new Date(SEED_LOAD_MS - hours * 3_600_000).toISOString();
 
 export const DEMO_SEED_STATE: VibeDemoState = {
-  schemaVersion: 6,
+  schemaVersion: 7,
   currentUserId: 'user_maya',
   profiles: [
     {
@@ -307,12 +307,15 @@ export const DEMO_SEED_STATE: VibeDemoState = {
         en: 'What actually makes a social space feel healthy for our generation?',
       },
       context: {
-        fr: 'Question du jour · Résultats partagés avec les créateurs de communautés.',
-        en: 'Question of the Day · Insights shared with community organizers.',
+        fr: 'Question du jour · Résultats masqués avant ton vote pour éviter tout biais.',
+        en: 'Question of the Day · Results stay hidden until you vote to keep responses unbiased.',
       },
       isQuestionOfTheDay: true,
       sensitivity: 'standard',
       closesLabel: { fr: 'Clôture ce soir à minuit', en: 'Closes tonight at midnight' },
+      hideResultsBeforeVote: true,
+      isClosed: false,
+      totalParticipants: 961,
       options: [
         { id: 'opt_1', label: { fr: 'Pas d’algorithme addictif, juste des cercles choisis', en: 'No addictive feed algorithm, just chosen circles' }, votes: 428 },
         { id: 'opt_2', label: { fr: 'Des défis réels qui poussent à sortir de chez soi', en: 'Real-world quests that get us offline together' }, votes: 319 },
@@ -328,17 +331,70 @@ export const DEMO_SEED_STATE: VibeDemoState = {
         en: 'How do you prefer meeting people who share your passions?',
       },
       context: {
-        fr: 'Sondage hebdomadaire · 15-30 ans',
-        en: 'Weekly poll · Ages 15-30',
+        fr: 'Sondage hebdomadaire · 15-30 ans · Résultats ouverts en direct.',
+        en: 'Weekly poll · Ages 15-30 · Live results visible.',
       },
       isQuestionOfTheDay: false,
       sensitivity: 'standard',
       closesLabel: { fr: '3 jours restants', en: '3 days left' },
+      hideResultsBeforeVote: false,
+      isClosed: false,
+      totalParticipants: 337,
       options: [
         { id: 'opt_a', label: { fr: 'Ateliers créatifs en petit groupe (6-10 personnes)', en: 'Small creative workshops (6-10 people)' }, votes: 195 },
         { id: 'opt_b', label: { fr: 'Projets collaboratifs en ligne sur 1 semaine', en: '1-week online collaborative builds' }, votes: 142 },
       ],
       reactions: { spark: 28, clap: 17, fire: 6 },
+      status: 'active',
+    },
+    {
+      id: 'poll_closed_1',
+      question: {
+        fr: 'Quel format préfères-tu pour les défis hebdomadaires SIDEQUEST ?',
+        en: 'Which format do you prefer for weekly SIDEQUEST challenges?',
+      },
+      context: {
+        fr: 'Sondage clôturé · Résultats finaux archivés pour la communauté.',
+        en: 'Closed poll · Final results archived for the community.',
+      },
+      isQuestionOfTheDay: false,
+      sensitivity: 'standard',
+      closesLabel: { fr: 'Sondage terminé', en: 'Poll ended' },
+      hideResultsBeforeVote: true,
+      isClosed: true,
+      closedAt: isoHoursAgo(48),
+      totalParticipants: 686,
+      options: [
+        { id: 'opt_c1', label: { fr: 'Défis créatifs en duo (photo, son, code)', en: 'Duo creative challenges (photo, sound, code)' }, votes: 312 },
+        { id: 'opt_c2', label: { fr: 'Sorties locales dans des tiers-lieux', en: 'Local meetups in creative third places' }, votes: 248 },
+        { id: 'opt_c3', label: { fr: 'Défis solo 15 minutes sans écran', en: '15-minute screen-free solo quests' }, votes: 126 },
+      ],
+      reactions: { spark: 45, clap: 32, fire: 14 },
+      status: 'active',
+    },
+    {
+      id: 'poll_closed_2',
+      question: {
+        fr: 'Quelle tranche horaire est idéale pour les jams créatives du week-end ?',
+        en: 'What time slot works best for weekend creative jams?',
+      },
+      context: {
+        fr: 'Sondage clôturé · Créneau retenu par les membres.',
+        en: 'Closed poll · Winning slot chosen by members.',
+      },
+      isQuestionOfTheDay: false,
+      sensitivity: 'standard',
+      closesLabel: { fr: 'Terminé il y a 3 jours', en: 'Ended 3 days ago' },
+      hideResultsBeforeVote: false,
+      isClosed: true,
+      closedAt: isoHoursAgo(72),
+      totalParticipants: 550,
+      options: [
+        { id: 'opt_t1', label: { fr: 'Samedi 17h – 19h', en: 'Saturday 5:00 – 7:00 PM' }, votes: 284 },
+        { id: 'opt_t2', label: { fr: 'Dimanche 15h – 17h', en: 'Sunday 3:00 – 5:00 PM' }, votes: 169 },
+        { id: 'opt_t3', label: { fr: 'Vendredi 20h – 22h', en: 'Friday 8:00 – 10:00 PM' }, votes: 97 },
+      ],
+      reactions: { spark: 19, clap: 24, fire: 8 },
       status: 'active',
     },
   ],

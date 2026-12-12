@@ -55,7 +55,11 @@ export function AdminView() {
   const totalVotes = useMemo(
     () =>
       polls.reduce(
-        (sum, poll) => sum + poll.options.reduce((s, opt) => s + opt.votes, 0),
+        (sum, poll) =>
+          sum +
+          (typeof poll.totalParticipants === 'number'
+            ? poll.totalParticipants
+            : poll.options.reduce((s, opt) => s + opt.votes, 0)),
         0
       ),
     [polls]

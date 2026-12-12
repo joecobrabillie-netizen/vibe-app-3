@@ -25,9 +25,11 @@ import {
 } from '../logic/storeState';
 import type { ProfileCustomizationDraft } from '../logic/profileCustomization';
 import { clampSafetySettingsForAge, type UserSafetySettings } from '../logic/safetyPolicy';
+import type { PollsSnapshotResponse } from '../logic/unfilteredPolls';
 import { getAgeGroup, makeId } from '../logic/vibeRules';
 import {
   DirectMessageAttachment,
+  Poll,
   PostAttachments,
   Profile,
   QuestDifficulty,
@@ -169,6 +171,11 @@ export type Action =
       profileId: string;
       completedQuestIds: string[];
       totalRecordedXp: number;
+    }
+  | {
+      type: 'HYDRATE_UNFILTERED_POLLS';
+      profileId: string;
+      snapshot: PollsSnapshotResponse;
     };
 
 export type VibeAction = Action;
@@ -587,6 +594,58 @@ export function vibeReducer(state: VibeDemoState, action: Action): VibeDemoState
         questProgress: {
           ...state.questProgress,
           [profileId]: nextQuestProgress,
+        },
+      };
+    }
+
+    case 'HYDRATE_UNFILTERED_POLLS': {
+      const { profileId, snapshot } = action;
+      const existingById = new Map(state.polls.map((p) => [p.id, p]));
+      const serverPollIds = new Set(snapshot.polls.map((p) => p.id));
+
+      const hydratedPolls: Poll[] = snapshot.polls.map((sp) => {
+        const existing = existingById.get(sp.id);
+        return {
+          id: sp.id,
+          ...(sp.creatorId ? { authorId: sp.creatorId, creatorId: sp.creatorId } : {}),
+          ...(sp.creatorName ? { creatorName: sp.creatorName } : {}),
+          ...(sp.creatorUsername ? { creatorUsername: sp.creatorUsername } : {}),
+          ...(sp.category ? { category: sp.category } : {}),
+          ...(typeof sp.durationHours === 'number' ? { durationHours: sp.durationHours } : {}),
+          ...(sp.expiresAt ? { expiresAt: sp.expiresAt } : {}),
+          question: sp.question,
+          context: sp.context,
+          isQuestionOfTheDay: sp.isQuestionOfTheDay,
+          sensitivity: sp.sensitivity,
+          closesLabel: sp.closesLabel,
+          hideResultsBeforeVote: sp.hideResultsBeforeVote,
+          isClosed: sp.isClosed,
+          ...(sp.closedAt ? { closedAt: sp.closedAt } : {}),
+          totalParticipants: sp.totalParticipants,
+          options: sp.options,
+          reactions: sp.reactions,
+          status: existing && existing.status !== 'active' ? existing.status : sp.status,
+        };
+      });
+
+      const extraLocalPolls = state.polls.filter((p) => !serverPollIds.has(p.id));
+      const prevUserVotes = state.pollVotes[profileId] ?? {};
+      const nextUserVotes: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prevUserVotes)) {
+        if (!serverPollIds.has(k)) {
+          nextUserVotes[k] = v;
+        }
+      }
+      for (const [pollId, optionId] of Object.entries(snapshot.userVotes)) {
+        nextUserVotes[pollId] = optionId;
+      }
+
+      return {
+        ...state,
+        polls: [...hydratedPolls, ...extraLocalPolls],
+        pollVotes: {
+          ...state.pollVotes,
+          [profileId]: nextUserVotes,
         },
       };
     }

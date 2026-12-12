@@ -100,11 +100,15 @@ test('per-user quest progress is isolated across demo profile switches', () => {
   ).toBe(initialParticipants + 2);
 });
 
-test('per-user poll votes remain isolated and update option counters accurately', () => {
+test('per-user poll votes remain isolated, enforce single-vote lock, and block closed polls', () => {
   const baseOpt1 = DEMO_SEED_STATE.polls[0].options.find((o) => o.id === 'opt_1')!.votes;
   const baseOpt2 = DEMO_SEED_STATE.polls[0].options.find((o) => o.id === 'opt_2')!.votes;
 
   let state = votePollState(DEMO_SEED_STATE, 'poll_qotd', 'opt_1');
+  // Maya attempting to vote again for opt_2 is blocked
+  const afterMayaRevote = votePollState(state, 'poll_qotd', 'opt_2');
+  expect(afterMayaRevote).toBe(state);
+
   state = switchDemoProfileState(state, 'user_leo');
   state = votePollState(state, 'poll_qotd', 'opt_2');
 
@@ -114,6 +118,11 @@ test('per-user poll votes remain isolated and update option counters accurately'
   const poll = state.polls.find((p) => p.id === 'poll_qotd')!;
   expect(poll.options.find((o) => o.id === 'opt_1')?.votes).toBe(baseOpt1 + 1);
   expect(poll.options.find((o) => o.id === 'opt_2')?.votes).toBe(baseOpt2 + 1);
+  expect(poll.totalParticipants).toBe(baseOpt1 + baseOpt2 + 214 + 2);
+
+  // Voting on a closed poll is ignored
+  const closedAttempt = votePollState(state, 'poll_closed_1', 'opt_c1');
+  expect(closedAttempt).toBe(state);
 });
 
 test('localStorage migration resets legacy v1/v2/v3 or malformed data back to clean seed', () => {

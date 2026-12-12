@@ -144,11 +144,22 @@ export interface PollOption {
 
 export interface Poll {
   id: string;
+  authorId?: string;
+  creatorId?: string | null;
+  creatorName?: string;
+  creatorUsername?: string;
+  category?: string;
+  durationHours?: number;
+  expiresAt?: string;
   question: LocalizedText;
   context: LocalizedText;
   isQuestionOfTheDay: boolean;
   sensitivity: SensitivityLevel;
   closesLabel: LocalizedText;
+  hideResultsBeforeVote?: boolean;
+  isClosed?: boolean;
+  closedAt?: string;
+  totalParticipants?: number;
   options: PollOption[];
   reactions: Record<ReactionKind, number>;
   status: 'active' | 'hidden' | 'deleted';

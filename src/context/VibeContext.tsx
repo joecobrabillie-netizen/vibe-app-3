@@ -51,6 +51,18 @@ import {
   submitSafetyReportToDb,
   unblockUserInDb,
 } from '../services/safetyApi';
+import {
+  castPollVoteInDb,
+  createPollInDb,
+  fetchUnfilteredPollsFromDb,
+  hasServerPollTarget,
+} from '../services/pollsApi';
+import {
+  canUserVoteOnPoll,
+  validateCreatePollInput,
+  type CreatePollInput,
+  type CreatePollValidationErrorKey,
+} from '../logic/unfilteredPolls';
 import { useVibeStore } from '../services/useVibeStore';
 import {
   cloudAdminSetContentStatus,
@@ -106,7 +118,7 @@ export interface ReportTargetPayload {
   targetExcerpt: string;
 }
 
-export type CreateModalTab = 'post' | 'quest' | 'discussion';
+export type CreateModalTab = 'post' | 'quest' | 'poll' | 'discussion';
 
 export type AuthStatus = 'welcome' | 'authenticated' | 'guest';
 
@@ -229,7 +241,10 @@ export interface VibeContextValue {
     targetType: 'post' | 'discussion',
     body: string
   ) => { ok: boolean; errorKey?: 'unsafeContactInfo' | 'commentsRestricted' };
-  votePoll: (pollId: string, optionId: string) => void;
+  votePoll: (pollId: string, optionId: string) => Promise<void>;
+  createPoll: (input: CreatePollInput) => Promise<{ ok: boolean; errorMessage?: string }>;
+  submittingPollId: string | null;
+  pollVoteErrors: Record<string, string | null>;
   reactToDiscussion: (discussionId: string, kind: ReactionKind) => void;
   createDiscussion: (
     title: string,
@@ -297,6 +312,8 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   const [unlockedBadgesMap, setUnlockedBadgesMap] = useState<Record<string, string>>({});
   const [safetySaving, setSafetySaving] = useState(false);
   const [safetyReportsCount, setSafetyReportsCount] = useState(0);
+  const [submittingPollId, setSubmittingPollId] = useState<string | null>(null);
+  const [pollVoteErrors, setPollVoteErrors] = useState<Record<string, string | null>>({});
 
   const cloudSnapshotRef = useRef<CloudSyncSnapshot | null>(null);
 
@@ -435,6 +452,46 @@ export function VibeProvider({ children }: { children: ReactNode }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady, authStatus, firebaseUser?.uid, needsCloudOnboarding, store.currentUser.id]);
+
+  // Hydrate UNFILTERED polls & per-user votes from PostgreSQL and refresh periodically for multi-user updates
+  useEffect(() => {
+    if (!authReady || authStatus === 'welcome') return;
+    const isGuest = authStatus === 'guest';
+    const activeFirebaseUser = !isGuest && firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+    const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+    let cancelled = false;
+
+    const refreshPolls = async () => {
+      const snap = await fetchUnfilteredPollsFromDb(activeFirebaseUser, activeProfileId, isGuest);
+      if (cancelled || !snap) return;
+      store.hydrateUnfilteredPolls(activeProfileId, snap);
+    };
+
+    void refreshPolls();
+
+    const handleFocus = () => {
+      void refreshPolls();
+    };
+    window.addEventListener('focus', handleFocus);
+
+    const intervalId =
+      activePillar === 'unfiltered'
+        ? window.setInterval(() => {
+            if (document.visibilityState === 'visible') {
+              void refreshPolls();
+            }
+          }, 5000)
+        : undefined;
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', handleFocus);
+      if (intervalId !== undefined) {
+        window.clearInterval(intervalId);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady, authStatus, firebaseUser?.uid, needsCloudOnboarding, store.currentUser.id, activePillar]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -944,13 +1001,175 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   );
 
   const votePoll = useCallback(
-    (pollId: string, optionId: string) => {
-      store.votePoll(pollId, optionId);
-      if (firebaseUser && !needsCloudOnboarding) {
-        void cloudVotePoll(firebaseUser.uid, pollId, optionId);
+    async (pollId: string, optionId: string) => {
+      if (authStatus === 'guest') {
+        setToastMessage(t.unfiltered.signInToVote);
+        return;
+      }
+
+      const poll = store.state.polls.find((p) => p.id === pollId);
+      const existingVote = store.state.pollVotes[store.currentUser.id]?.[pollId] ?? null;
+      if (
+        !canUserVoteOnPoll({
+          isClosed: poll?.isClosed,
+          status: poll?.status,
+          userVotedOptionId: existingVote,
+          isSubmitting: submittingPollId === pollId,
+        })
+      ) {
+        return;
+      }
+
+      setPollVoteErrors((prev) => ({ ...prev, [pollId]: null }));
+
+      const activeFirebaseUser =
+        firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      const activeProfileId = activeFirebaseUser
+        ? activeFirebaseUser.uid
+        : store.currentUser.id;
+
+      if (!hasServerPollTarget(activeFirebaseUser, activeProfileId, false)) {
+        store.votePoll(pollId, optionId);
+        return;
+      }
+
+      setSubmittingPollId(pollId);
+      try {
+        const res = await castPollVoteInDb(
+          activeFirebaseUser,
+          activeProfileId,
+          pollId,
+          optionId
+        );
+
+        if (res.ok) {
+          store.hydrateUnfilteredPolls(activeProfileId, res.snapshot);
+          if (activeFirebaseUser) {
+            void cloudVotePoll(activeFirebaseUser.uid, pollId, optionId).catch(() => undefined);
+          }
+          return;
+        }
+
+        if (res.snapshot) {
+          store.hydrateUnfilteredPolls(activeProfileId, res.snapshot);
+        }
+
+        const errMessage =
+          res.code === 'already_voted'
+            ? t.unfiltered.alreadyVotedError
+            : res.code === 'poll_closed'
+            ? t.unfiltered.closedNotice
+            : t.unfiltered.voteError;
+
+        setPollVoteErrors((prev) => ({ ...prev, [pollId]: errMessage }));
+        setToastMessage(errMessage);
+      } finally {
+        setSubmittingPollId((prev) => (prev === pollId ? null : prev));
       }
     },
-    [store, firebaseUser, needsCloudOnboarding]
+    [
+      authStatus,
+      firebaseUser,
+      needsCloudOnboarding,
+      store,
+      submittingPollId,
+      t.unfiltered.alreadyVotedError,
+      t.unfiltered.closedNotice,
+      t.unfiltered.signInToVote,
+      t.unfiltered.voteError,
+    ]
+  );
+
+  const mapPollErrorKey = useCallback(
+    (key: CreatePollValidationErrorKey | undefined): string => {
+      switch (key) {
+        case 'questionRequired':
+          return t.validation.pollQuestionRequired;
+        case 'questionTooShort':
+          return t.validation.pollQuestionTooShort;
+        case 'questionTooLong':
+          return t.validation.pollQuestionTooLong;
+        case 'contextTooLong':
+          return t.validation.pollContextTooLong;
+        case 'optionsCountInvalid':
+          return t.validation.pollOptionsCountInvalid;
+        case 'optionEmpty':
+          return t.validation.pollOptionEmpty;
+        case 'optionTooLong':
+          return t.validation.pollOptionTooLong;
+        case 'duplicateOptions':
+          return t.validation.pollDuplicateOptions;
+        case 'invalidCategory':
+          return t.validation.pollInvalidCategory;
+        case 'invalidDuration':
+          return t.validation.pollInvalidDuration;
+        case 'unsafeContactInfo':
+          return t.validation.unsafeContactInfo;
+        case 'abusiveContent':
+          return t.validation.pollAbusiveContent;
+        default:
+          return t.validation.requiredText;
+      }
+    },
+    [t.validation]
+  );
+
+  const createPoll = useCallback(
+    async (input: CreatePollInput): Promise<{ ok: boolean; errorMessage?: string }> => {
+      if (authStatus === 'guest') {
+        setToastMessage(t.validation.pollSignInRequired);
+        return { ok: false, errorMessage: t.validation.pollSignInRequired };
+      }
+
+      const isMinor = getAgeGroup(store.currentUser.birthDate).ageGroup === '15-17';
+      const check = validateCreatePollInput(input, {
+        forceStandardSensitivity: isMinor,
+      });
+      if (!check.ok) {
+        return { ok: false, errorMessage: mapPollErrorKey(check.errorKey) };
+      }
+
+      const activeFirebaseUser =
+        firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      const activeProfileId = activeFirebaseUser
+        ? activeFirebaseUser.uid
+        : store.currentUser.id;
+
+      const res = await createPollInDb(activeFirebaseUser, activeProfileId, {
+        ...check.value,
+        creatorName: store.currentUser.displayName,
+        creatorUsername: store.currentUser.username,
+      });
+
+      if (res.ok) {
+        store.hydrateUnfilteredPolls(activeProfileId, res.snapshot);
+        setToastMessage(t.modals.pollPublishedToast);
+        return { ok: true };
+      }
+
+      if (res.code === 'rate_limit_reached') {
+        return { ok: false, errorMessage: t.validation.pollRateLimitReached };
+      }
+      if (res.code === 'duplicate_poll') {
+        return { ok: false, errorMessage: t.validation.pollDuplicateRecent };
+      }
+      if (res.code === 'validation_error' && res.errorKey) {
+        return { ok: false, errorMessage: mapPollErrorKey(res.errorKey) };
+      }
+      return { ok: false, errorMessage: res.error || t.unfiltered.voteError };
+    },
+    [
+      authStatus,
+      firebaseUser,
+      mapPollErrorKey,
+      needsCloudOnboarding,
+      store,
+      t.modals.pollPublishedToast,
+      t.unfiltered.voteError,
+      t.validation.pollDuplicateRecent,
+      t.validation.pollRateLimitReached,
+      t.validation.pollSignInRequired,
+    ]
   );
 
   const toggleInterest = useCallback(
@@ -1524,6 +1743,9 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       reactToPost,
       addComment,
       votePoll,
+      createPoll,
+      submittingPollId,
+      pollVoteErrors,
       reactToDiscussion,
       createDiscussion,
       toggleInterest,
@@ -1602,6 +1824,9 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       reactToPost,
       addComment,
       votePoll,
+      createPoll,
+      submittingPollId,
+      pollVoteErrors,
       reactToDiscussion,
       createDiscussion,
       toggleInterest,

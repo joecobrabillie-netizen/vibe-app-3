@@ -33,15 +33,16 @@ import {
   sanitizeUserText,
 } from './vibeRules';
 
-export const VIBE_STORAGE_KEY = 'vibe_demo_state_v6';
+export const VIBE_STORAGE_KEY = 'vibe_demo_state_v7';
 export const VIBE_LEGACY_STORAGE_KEYS = [
   'vibe_demo_state_v1',
   'vibe_demo_state_v2',
   'vibe_demo_state_v3',
   'vibe_demo_state_v4',
   'vibe_demo_state_v5',
+  'vibe_demo_state_v6',
 ];
-export const VIBE_SCHEMA_VERSION = 6;
+export const VIBE_SCHEMA_VERSION = 7;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -479,25 +480,26 @@ export function votePollState(
   optionId: string
 ): VibeDemoState {
   const poll = prev.polls.find((p) => p.id === pollId);
-  if (!poll || !poll.options.some((o) => o.id === optionId)) return prev;
+  if (!poll || poll.status !== 'active' || poll.isClosed) return prev;
+  if (!poll.options.some((o) => o.id === optionId)) return prev;
 
   const userVotes = prev.pollVotes[prev.currentUserId] ?? {};
   const previousVote = userVotes[pollId] ?? null;
-  if (previousVote === optionId) return prev;
+  // Single vote per user per UNFILTERED poll: once voted, ignore subsequent vote attempts
+  if (previousVote) return prev;
 
   return {
     ...prev,
     polls: prev.polls.map((p) => {
       if (p.id !== pollId) return p;
+      const nextTotal =
+        (p.totalParticipants ?? p.options.reduce((s, o) => s + Math.max(0, o.votes), 0)) + 1;
       return {
         ...p,
-        options: p.options.map((opt) => {
-          if (opt.id === optionId) return { ...opt, votes: opt.votes + 1 };
-          if (previousVote && opt.id === previousVote) {
-            return { ...opt, votes: Math.max(0, opt.votes - 1) };
-          }
-          return opt;
-        }),
+        totalParticipants: nextTotal,
+        options: p.options.map((opt) =>
+          opt.id === optionId ? { ...opt, votes: opt.votes + 1 } : opt
+        ),
       };
     }),
     pollVotes: {
