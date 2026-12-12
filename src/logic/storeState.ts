@@ -2,6 +2,7 @@ import { DEMO_SEED_STATE } from '../data/demoSeed';
 import { TRANSLATIONS } from '../i18n/translations';
 import {
   DirectMessageAttachment,
+  DiscussionCategory,
   DiscussionTopic,
   Post,
   PostAttachments,
@@ -113,8 +114,13 @@ export function joinQuestState(prev: VibeDemoState, questId: string): VibeDemoSt
   const currentStatus = userProgress[questId] ?? 'open';
   if (currentStatus !== 'open') return prev;
 
-  const questExists = prev.quests.some((q) => q.id === questId);
-  if (!questExists) return prev;
+  const quest = prev.quests.find((q) => q.id === questId);
+  if (!quest) return prev;
+  if (quest.expiresAt && Number.isFinite(Date.parse(quest.expiresAt)) && Date.parse(quest.expiresAt) <= Date.now()) {
+    return prev;
+  }
+
+  const userSteps = prev.questStepProgress?.[prev.currentUserId] ?? {};
 
   return {
     ...prev,
@@ -126,6 +132,56 @@ export function joinQuestState(prev: VibeDemoState, questId: string): VibeDemoSt
       [prev.currentUserId]: {
         ...userProgress,
         [questId]: 'joined',
+      },
+    },
+    questStepProgress: {
+      ...(prev.questStepProgress ?? {}),
+      [prev.currentUserId]: {
+        ...userSteps,
+        [questId]: userSteps[questId] ?? 0,
+      },
+    },
+  };
+}
+
+export function advanceQuestStepState(
+  prev: VibeDemoState,
+  questId: string,
+  delta: number = 1
+): VibeDemoState {
+  const quest = prev.quests.find((q) => q.id === questId);
+  if (!quest) return prev;
+  if (quest.expiresAt && Number.isFinite(Date.parse(quest.expiresAt)) && Date.parse(quest.expiresAt) <= Date.now()) {
+    return prev;
+  }
+  const userProgress = prev.questProgress[prev.currentUserId] ?? {};
+  const currentStatus = userProgress[questId] ?? 'open';
+  if (currentStatus === 'completed') return prev;
+
+  const targetSteps = Math.max(1, Math.min(20, Math.floor(quest.targetSteps ?? 1)));
+  const userSteps = prev.questStepProgress?.[prev.currentUserId] ?? {};
+  const nextStep = Math.min(targetSteps, Math.max(0, (userSteps[questId] ?? 0) + Math.max(1, Math.floor(delta))));
+  const wasOpen = currentStatus === 'open';
+
+  return {
+    ...prev,
+    quests: wasOpen
+      ? prev.quests.map((q) =>
+          q.id === questId ? { ...q, participantsCount: q.participantsCount + 1 } : q
+        )
+      : prev.quests,
+    questProgress: {
+      ...prev.questProgress,
+      [prev.currentUserId]: {
+        ...userProgress,
+        [questId]: 'joined',
+      },
+    },
+    questStepProgress: {
+      ...(prev.questStepProgress ?? {}),
+      [prev.currentUserId]: {
+        ...userSteps,
+        [questId]: nextStep,
       },
     },
   };
@@ -140,8 +196,13 @@ export function completeQuestState(
   const userProgress = prev.questProgress[prev.currentUserId] ?? {};
   const currentStatus = userProgress[questId] ?? 'open';
   if (!quest || currentStatus === 'completed') return prev;
+  if (quest.expiresAt && Number.isFinite(Date.parse(quest.expiresAt)) && Date.parse(quest.expiresAt) <= timestamp) {
+    return prev;
+  }
 
   const wasOpen = currentStatus === 'open';
+  const targetSteps = Math.max(1, Math.min(20, Math.floor(quest.targetSteps ?? 1)));
+  const userSteps = prev.questStepProgress?.[prev.currentUserId] ?? {};
 
   const questTitleFr = typeof quest.title === 'string' ? quest.title : quest.title.fr;
   const questTitleEn = typeof quest.title === 'string' ? quest.title : quest.title.en;
@@ -158,6 +219,13 @@ export function completeQuestState(
       [prev.currentUserId]: {
         ...userProgress,
         [questId]: 'completed',
+      },
+    },
+    questStepProgress: {
+      ...(prev.questStepProgress ?? {}),
+      [prev.currentUserId]: {
+        ...userSteps,
+        [questId]: targetSteps,
       },
     },
     profiles: prev.profiles.map((p) =>
@@ -184,25 +252,50 @@ export function createQuestState(
     id?: string;
     title: string;
     description: string;
+    detailedDescription?: string;
     scope: QuestScope;
     difficulty: QuestDifficulty;
     category: string;
+    durationLabel?: { fr: string; en: string };
+    expiresAt?: string;
+    objectiveLabel?: string;
+    targetSteps?: number;
+    conditions?: string[];
   }
 ): VibeDemoState {
   const xpReward = getQuestXpReward(input.scope, input.difficulty);
+  const targetSteps = Math.max(1, Math.min(20, Math.floor(input.targetSteps ?? 1)));
+  const durationLabel = input.durationLabel ?? { fr: '48 heures', en: '48 hours' };
   const newQuest: Quest = {
     id: input.id || makeId('quest'),
     title: input.title.trim(),
     description: input.description.trim(),
+    detailedDescription: (input.detailedDescription?.trim() || input.description.trim()),
     scope: input.scope,
     difficulty: input.difficulty,
     xpReward,
     creatorId: prev.currentUserId,
     participantsCount: 1,
-    category: input.category,
-    deadlineLabel: { fr: 'Nouvelle mission', en: 'New mission' },
+    category: input.category.trim() || 'Communauté',
+    deadlineLabel: durationLabel,
+    durationLabel,
+    expiresAt: input.expiresAt ?? new Date(Date.now() + 48 * 3_600_000).toISOString(),
+    objectiveLabel:
+      input.objectiveLabel?.trim() ||
+      (targetSteps > 1 ? `${targetSteps} étapes à valider` : '1 action vérifiée'),
+    targetSteps,
+    conditions:
+      input.conditions && input.conditions.length > 0
+        ? input.conditions
+        : [
+            {
+              fr: 'Rejoindre la mission et suivre les instructions.',
+              en: 'Join the mission and follow the instructions.',
+            },
+          ],
   };
   const userProgress = prev.questProgress[prev.currentUserId] ?? {};
+  const userSteps = prev.questStepProgress?.[prev.currentUserId] ?? {};
 
   return {
     ...prev,
@@ -212,6 +305,13 @@ export function createQuestState(
       [prev.currentUserId]: {
         ...userProgress,
         [newQuest.id]: 'joined',
+      },
+    },
+    questStepProgress: {
+      ...(prev.questStepProgress ?? {}),
+      [prev.currentUserId]: {
+        ...userSteps,
+        [newQuest.id]: 0,
       },
     },
   };
@@ -518,7 +618,8 @@ export function createDiscussionState(
   prompt: string,
   sensitivity: SensitivityLevel,
   timestamp: number = Date.now(),
-  id?: string
+  id?: string,
+  category: DiscussionCategory = 'general'
 ): VibeDemoState {
   const trimmedTitle = title.trim();
   const trimmedPrompt = prompt.trim();
@@ -541,6 +642,8 @@ export function createDiscussionState(
   const next: DiscussionTopic = {
     id: id || makeId('disc'),
     authorId: prev.currentUserId,
+    category,
+    isDailyQuestion: false,
     title: trimmedTitle,
     prompt: trimmedPrompt,
     sensitivity: effectiveSensitivity,

@@ -71,6 +71,7 @@ export interface VibeRankDefinition {
 export const VIBEUR_CERTIFICATION_XP = 10_000;
 export const SMALL_QUEST_XP = 5;
 export const GRAND_QUEST_XP = 25;
+export const EXTREME_QUEST_XP = 50;
 
 export const VIBE_RANKS: readonly VibeRankDefinition[] = [
   {
@@ -235,16 +236,24 @@ export function getRankFromXP(xp: number): VibeRankStatus {
 }
 
 export function isGrandChallenge(
-  scope: 'daily' | 'weekly' | 'global' | 'friend',
+  scope: 'daily' | 'weekly' | 'global' | 'friend' | 'event',
   difficulty: QuestDifficulty = 'easy'
 ): boolean {
-  return scope === 'weekly' || scope === 'global' || difficulty === 'medium' || difficulty === 'hard';
+  return (
+    scope === 'weekly' ||
+    scope === 'global' ||
+    scope === 'event' ||
+    difficulty === 'medium' ||
+    difficulty === 'hard' ||
+    difficulty === 'extreme'
+  );
 }
 
 export function getQuestXpReward(
-  scope: 'daily' | 'weekly' | 'global' | 'friend',
+  scope: 'daily' | 'weekly' | 'global' | 'friend' | 'event',
   difficulty: QuestDifficulty = 'easy'
 ): number {
+  if (difficulty === 'extreme') return EXTREME_QUEST_XP;
   return isGrandChallenge(scope, difficulty) ? GRAND_QUEST_XP : SMALL_QUEST_XP;
 }
 
@@ -255,6 +264,8 @@ export function getQuestXpByDifficulty(difficulty: QuestDifficulty): number {
     case 'medium':
     case 'hard':
       return GRAND_QUEST_XP;
+    case 'extreme':
+      return EXTREME_QUEST_XP;
   }
 }
 

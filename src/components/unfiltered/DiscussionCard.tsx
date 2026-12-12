@@ -22,6 +22,7 @@ import {
   buildThreadedComments,
   formatFollowerCountLabel,
   formatReplyCountLabel,
+  getDiscussionCategoryMeta,
   MAX_DISCUSSION_COMMENT_LENGTH,
   type ServerDiscussionCommentPayload,
   type ServerDiscussionPayload,
@@ -106,6 +107,7 @@ export function DiscussionCard({
 
   const threadedComments = useMemo(() => buildThreadedComments(comments), [comments]);
   const discussionTitle = localize(discussion.title);
+  const categoryMeta = getDiscussionCategoryMeta(discussion.category);
   const isOwnDiscussion = discussion.authorId === currentUser.id;
 
   const handleSubmitTopComment = async () => {
@@ -439,8 +441,8 @@ export function DiscussionCard({
       data-discussion-id={discussion.id}
       className="vibe-card rounded-2xl p-5 space-y-4"
     >
-      {/* Header row: Author metadata + Follow & Moderation Controls, then full-width title */}
-      <div className="space-y-2">
+      {/* Header row: Author metadata + Follow & Moderation Controls, then category/daily tags & title */}
+      <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 min-w-0">
             <span className="inline-flex items-center gap-1 font-bold text-[#14141F] dark:text-white">
@@ -537,6 +539,25 @@ export function DiscussionCard({
               </>
             )}
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            data-testid="discussion-category-badge"
+            data-category-id={categoryMeta.id}
+            className={`px-2.5 py-0.5 rounded-lg border-2 text-[11px] font-bold inline-flex items-center ${categoryMeta.badgeClass}`}
+          >
+            {categoryMeta.label[locale]}
+          </span>
+          {discussion.isDailyQuestion && (
+            <span
+              data-testid="discussion-daily-badge"
+              className="px-2.5 py-0.5 rounded-lg border-2 border-[#14141F] bg-[#FFD659] text-[#14141F] text-[11px] font-bold inline-flex items-center gap-1 shadow-[1px_1px_0_#14141F]"
+            >
+              <Sparkles className="w-3 h-3" aria-hidden="true" />
+              <span>{t.unfiltered.dailyQuestionBadge}</span>
+            </span>
+          )}
         </div>
 
         <h3 className="font-display text-lg font-bold leading-snug text-[#14141F] dark:text-white">

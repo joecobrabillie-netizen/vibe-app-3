@@ -4,8 +4,15 @@ import { db } from './index.ts';
 import { formatSafePgError, withDbRetry } from '../logic/dbResilience.ts';
 import {
   buildReplyNotificationMessage,
+  computeDiscussionCounts,
+  filterAndSortDiscussions,
+  normalizeDiscussionCategory,
+  normalizeDiscussionCategoryFilter,
+  normalizeDiscussionFilter,
   paginateDiscussions,
-  sortDiscussions,
+  type DiscussionCategoryFilter,
+  type DiscussionCategoryId,
+  type DiscussionFilterMode,
   type DiscussionSortMode,
   type DiscussionsPageResponse,
   type ServerDiscussionCommentPayload,
@@ -40,6 +47,8 @@ interface SeedDiscussionDef {
   authorName: string;
   authorUsername: string;
   authorXp: number;
+  category: DiscussionCategoryId;
+  isDailyQuestion: boolean;
   titleFr: string;
   titleEn: string;
   promptFr: string;
@@ -51,11 +60,31 @@ interface SeedDiscussionDef {
 
 const DEFAULT_DISCUSSIONS_SEED: SeedDiscussionDef[] = [
   {
+    id: 'disc_gaming_1',
+    authorId: 'user_leo',
+    authorName: 'Léo',
+    authorUsername: 'leo.skates',
+    authorXp: 820,
+    category: 'gaming',
+    isDailyQuestion: true,
+    titleFr: 'Jeux solo ou coop entre amis : qu’est-ce qui te rassemble le plus ?',
+    titleEn: 'Solo story games or co-op with friends: what brings you together most?',
+    promptFr:
+      'Entre soirées coop, jeux indés narratifs et tournois amicaux, quel format gaming te donne le plus d’énergie ?',
+    promptEn:
+      'Between co-op nights with friends, indie story games, and friendly tournaments, which gaming format gives you the best energy?',
+    sensitivity: 'standard',
+    baseReactions: { spark: 25, clap: 15, fire: 12 },
+    createdHoursAgo: 2,
+  },
+  {
     id: 'disc_1',
     authorId: 'user_sora',
     authorName: 'Sora',
     authorUsername: 'sora.admin',
     authorXp: 3400,
+    category: 'creation',
+    isDailyQuestion: true,
     titleFr: 'Comment créer en ligne sans subir la pression des algorithmes ?',
     titleEn: 'How do we create online without feeling burned out by algorithms?',
     promptFr:
@@ -67,11 +96,31 @@ const DEFAULT_DISCUSSIONS_SEED: SeedDiscussionDef[] = [
     createdHoursAgo: 4,
   },
   {
+    id: 'disc_music_1',
+    authorId: 'user_maya',
+    authorName: 'Maya',
+    authorUsername: 'maya.studio',
+    authorXp: 2450,
+    category: 'music',
+    isDailyQuestion: false,
+    titleFr: 'Albums entiers ou playlists d’ambiance : comment écoutes-tu ta musique ?',
+    titleEn: 'Full albums or mood playlists: how do you listen to music today?',
+    promptFr:
+      'As-tu encore des disques que tu écoutes du début à la fin sans passer aucun morceau ?',
+    promptEn:
+      'Do you still listen to full albums from start to finish without skipping a track?',
+    sensitivity: 'standard',
+    baseReactions: { spark: 31, clap: 19, fire: 10 },
+    createdHoursAgo: 5,
+  },
+  {
     id: 'disc_2',
     authorId: 'user_maya',
     authorName: 'Maya',
     authorUsername: 'maya.studio',
     authorXp: 2450,
+    category: 'tech',
+    isDailyQuestion: true,
     titleFr: 'Faut-il supprimer le scroll infini pour protéger notre attention ?',
     titleEn: 'Should infinite scroll disappear to protect our focus?',
     promptFr:
@@ -83,11 +132,67 @@ const DEFAULT_DISCUSSIONS_SEED: SeedDiscussionDef[] = [
     createdHoursAgo: 7,
   },
   {
+    id: 'disc_society_1',
+    authorId: 'user_sora',
+    authorName: 'Sora',
+    authorUsername: 'sora.admin',
+    authorXp: 3400,
+    category: 'society',
+    isDailyQuestion: false,
+    titleFr: 'Qu’est-ce qui rend un espace en ligne vraiment accueillant en 2026 ?',
+    titleEn: 'What makes an online space feel genuinely welcoming in 2026?',
+    promptFr:
+      'Modération transparente, petits groupes thématiques ou règles co-construites : qu’est-ce qui fait la différence ?',
+    promptEn:
+      'Transparent moderation, small topic rooms, or community-built rules: what makes the biggest difference?',
+    sensitivity: 'standard',
+    baseReactions: { spark: 27, clap: 21, fire: 8 },
+    createdHoursAgo: 9,
+  },
+  {
+    id: 'disc_mature_1',
+    authorId: 'user_maya',
+    authorName: 'Maya',
+    authorUsername: 'maya.studio',
+    authorXp: 2450,
+    category: 'society',
+    isDailyQuestion: false,
+    titleFr: 'Équilibre études, premiers jobs et santé mentale entre 18 et 30 ans',
+    titleEn: 'Balancing university, early career, and mental health between 18 and 30',
+    promptFr:
+      'Comment poses-tu tes limites face au burn-out dans ton premier job ou tes études ?',
+    promptEn:
+      'How do you set boundaries around burnout during university or your first job?',
+    sensitivity: 'mature_18_plus',
+    baseReactions: { spark: 36, clap: 24, fire: 11 },
+    createdHoursAgo: 12,
+  },
+  {
+    id: 'disc_general_1',
+    authorId: 'user_leo',
+    authorName: 'Léo',
+    authorUsername: 'leo.skates',
+    authorXp: 820,
+    category: 'general',
+    isDailyQuestion: false,
+    titleFr: 'Ton rituel du dimanche pour recharger les batteries sans écran',
+    titleEn: 'Your favorite screen-free Sunday ritual to recharge',
+    promptFr:
+      'Balade, cuisine, dessin, sport ou lecture : quel petit rituel te fait du bien chaque semaine ?',
+    promptEn:
+      'Walks, cooking, sketching, sports, or reading: which small ritual recharges you every week?',
+    sensitivity: 'standard',
+    baseReactions: { spark: 19, clap: 13, fire: 6 },
+    createdHoursAgo: 14,
+  },
+  {
     id: 'disc_3',
     authorId: 'user_leo',
     authorName: 'Léo',
     authorUsername: 'leo.skates',
     authorXp: 820,
+    category: 'lifestyle',
+    isDailyQuestion: false,
     titleFr: 'Comment se faire des amis créatifs dans une nouvelle ville ?',
     titleEn: 'How do you find creative friends when moving to a new city?',
     promptFr:
@@ -104,6 +209,8 @@ const DEFAULT_DISCUSSIONS_SEED: SeedDiscussionDef[] = [
     authorName: 'Sora',
     authorUsername: 'sora.admin',
     authorXp: 3400,
+    category: 'creation',
+    isDailyQuestion: false,
     titleFr: 'Création artisanale vs outils IA : quelle place pour nos projets ?',
     titleEn: 'Handmade craft vs AI tools: where should young creators draw the line?',
     promptFr:
@@ -113,22 +220,6 @@ const DEFAULT_DISCUSSIONS_SEED: SeedDiscussionDef[] = [
     sensitivity: 'standard',
     baseReactions: { spark: 18, clap: 11, fire: 5 },
     createdHoursAgo: 32,
-  },
-  {
-    id: 'disc_mature_1',
-    authorId: 'user_maya',
-    authorName: 'Maya',
-    authorUsername: 'maya.studio',
-    authorXp: 2450,
-    titleFr: 'Équilibre études, premiers jobs et santé mentale entre 18 et 30 ans',
-    titleEn: 'Balancing university, early career, and mental health between 18 and 30',
-    promptFr:
-      'Comment poses-tu tes limites face au burn-out dans ton premier job ou tes études ?',
-    promptEn:
-      'How do you set boundaries around burnout during university or your first job?',
-    sensitivity: 'mature_18_plus',
-    baseReactions: { spark: 36, clap: 24, fire: 11 },
-    createdHoursAgo: 12,
   },
 ];
 
@@ -145,6 +236,17 @@ interface SeedCommentDef {
 }
 
 const DEFAULT_COMMENTS_SEED: SeedCommentDef[] = [
+  {
+    id: 'comm_disc_gaming_1',
+    discussionId: 'disc_gaming_1',
+    parentCommentId: null,
+    authorId: 'user_maya',
+    authorName: 'Maya',
+    authorUsername: 'maya.studio',
+    authorXp: 2450,
+    body: 'Les jeux coop à 2 ou 3 joueurs sur un canapé ou en vocal restent mes meilleurs souvenirs !',
+    createdHoursAgo: 1,
+  },
   {
     id: 'comm_disc_2',
     discussionId: 'disc_1',
@@ -166,6 +268,17 @@ const DEFAULT_COMMENTS_SEED: SeedCommentDef[] = [
     authorXp: 2450,
     body: 'Tellement vrai, le rituel du dimanche enlève toute la pression quotidienne.',
     createdHoursAgo: 2,
+  },
+  {
+    id: 'comm_disc_music_1',
+    discussionId: 'disc_music_1',
+    parentCommentId: null,
+    authorId: 'user_sora',
+    authorName: 'Sora',
+    authorUsername: 'sora.admin',
+    authorXp: 3400,
+    body: 'Rien ne bat l’écoute d’un album entier en marchant ou en dessinant le soir.',
+    createdHoursAgo: 4,
   },
   {
     id: 'comm_disc_focus_1',
@@ -232,6 +345,8 @@ export async function ensureSeededDiscussions(): Promise<void> {
               authorName: d.authorName,
               authorUsername: d.authorUsername,
               authorXp: d.authorXp,
+              category: d.category,
+              isDailyQuestion: d.isDailyQuestion,
               titleFr: d.titleFr,
               titleEn: d.titleEn,
               promptFr: d.promptFr,
@@ -247,6 +362,13 @@ export async function ensureSeededDiscussions(): Promise<void> {
           })
         )
         .onConflictDoNothing({ target: unfilteredDiscussions.id });
+
+      for (const d of DEFAULT_DISCUSSIONS_SEED) {
+        await db
+          .update(unfilteredDiscussions)
+          .set({ category: d.category, isDailyQuestion: d.isDailyQuestion })
+          .where(eq(unfilteredDiscussions.id, d.id));
+      }
 
       await db
         .insert(unfilteredDiscussionComments)
@@ -343,13 +465,17 @@ export async function markUserNotificationsReadInDb(
 export async function getDiscussionsPage(params: {
   viewerUid: string | null;
   viewerIsMinor: boolean;
-  sort: DiscussionSortMode;
+  category?: DiscussionCategoryFilter;
+  filter?: DiscussionFilterMode;
+  sort?: DiscussionSortMode;
   offset: number;
   limit: number;
 }): Promise<DiscussionsPageResponse> {
   await ensureSeededDiscussions();
 
-  const { viewerUid, viewerIsMinor, sort, offset, limit } = params;
+  const { viewerUid, viewerIsMinor, offset, limit } = params;
+  const activeCategory = normalizeDiscussionCategoryFilter(params.category);
+  const activeFilter = normalizeDiscussionFilter(params.filter ?? params.sort);
 
   try {
     const [
@@ -513,6 +639,8 @@ export async function getDiscussionsPage(params: {
         authorName: d.authorName,
         authorUsername: d.authorUsername,
         authorXp: d.authorXp,
+        category: normalizeDiscussionCategory(d.category),
+        isDailyQuestion: Boolean(d.isDailyQuestion),
         title: { fr: d.titleFr, en: d.titleEn },
         prompt: { fr: d.promptFr, en: d.promptEn },
         sensitivity: d.sensitivity === 'mature_18_plus' ? 'mature_18_plus' : 'standard',
@@ -528,8 +656,16 @@ export async function getDiscussionsPage(params: {
       });
     }
 
-    const sorted = sortDiscussions(visibleDiscussions, sort);
-    const paged = paginateDiscussions(sorted, offset, limit);
+    const { categoryCounts, filterCounts } = computeDiscussionCounts(visibleDiscussions, {
+      category: activeCategory,
+      filter: activeFilter,
+    });
+
+    const filteredSorted = filterAndSortDiscussions(visibleDiscussions, {
+      category: activeCategory,
+      filter: activeFilter,
+    });
+    const paged = paginateDiscussions(filteredSorted, offset, limit);
 
     const commentsByDiscussion: Record<string, ServerDiscussionCommentPayload[]> = {};
     for (const item of paged.items) {
@@ -545,7 +681,11 @@ export async function getDiscussionsPage(params: {
       hasMore: paged.hasMore,
       offset: paged.offset,
       limit: paged.limit,
-      sort,
+      category: activeCategory,
+      filter: activeFilter,
+      sort: activeFilter,
+      categoryCounts,
+      filterCounts,
       notifications,
     };
   } catch (error) {
@@ -556,12 +696,18 @@ export async function getDiscussionsPage(params: {
 
 export async function createDiscussionInDb(
   actor: DiscussionDbActor,
-  input: { title: string; prompt: string; sensitivity: SensitivityLevel }
+  input: {
+    title: string;
+    prompt: string;
+    category?: DiscussionCategoryId;
+    sensitivity: SensitivityLevel;
+  }
 ): Promise<{ ok: true; discussionId: string }> {
   await ensureSeededDiscussions();
 
   const discussionId = `disc_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
   const effectiveSensitivity: SensitivityLevel = actor.isMinor ? 'standard' : input.sensitivity;
+  const effectiveCategory = normalizeDiscussionCategory(input.category);
 
   try {
     await withDbRetry(() =>
@@ -573,6 +719,8 @@ export async function createDiscussionInDb(
           authorName: actor.name,
           authorUsername: actor.username,
           authorXp: actor.xp,
+          category: effectiveCategory,
+          isDailyQuestion: false,
           titleFr: input.title,
           titleEn: input.title,
           promptFr: input.prompt,

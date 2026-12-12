@@ -58,10 +58,30 @@ import {
 import {
   DISCUSSIONS_PAGE_SIZE,
   isValidReactionKind,
-  normalizeDiscussionSort,
+  normalizeDiscussionCategoryFilter,
+  normalizeDiscussionFilter,
   validateCreateDiscussionInput,
   validateDiscussionCommentInput,
 } from './src/logic/unfilteredDiscussions.ts';
+import {
+  advanceSidequestStepInDb,
+  completeSidequestInDb,
+  createSidequestInDb,
+  getSidequestsSnapshot,
+  joinSidequestInDb,
+} from './src/db/sidequests.ts';
+import {
+  createCollectiveQuestInDb,
+  inviteCommunityMembersInDb,
+  joinCollectiveTeamInDb,
+  postCollectiveMessageInDb,
+  respondToCollectiveInviteInDb,
+  submitCollectiveContributionInDb,
+  validateCollectiveQuestInDb,
+  type CollectiveActor,
+} from './src/db/collectiveQuests.ts';
+import type { CreateCollectiveQuestInput } from './src/logic/collectiveQuests.ts';
+import type { CreateSidequestInput } from './src/logic/sidequests.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -828,14 +848,15 @@ async function startServer() {
   };
 
   const parsePagingParams = (query: express.Request['query']) => {
-    const sort = normalizeDiscussionSort(query.sort);
+    const category = normalizeDiscussionCategoryFilter(query.category);
+    const filter = normalizeDiscussionFilter(query.filter ?? query.sort);
     const offsetRaw = Number(query.offset ?? 0);
     const limitRaw = Number(query.limit ?? DISCUSSIONS_PAGE_SIZE);
     const offset = Number.isFinite(offsetRaw) ? Math.max(0, Math.floor(offsetRaw)) : 0;
     const limit = Number.isFinite(limitRaw)
       ? Math.max(1, Math.min(20, Math.floor(limitRaw)))
       : DISCUSSIONS_PAGE_SIZE;
-    return { sort, offset, limit };
+    return { category, filter, offset, limit };
   };
 
   const handleDiscussionAction = async (
@@ -845,11 +866,12 @@ async function startServer() {
     res: express.Response
   ) => {
     if (action === 'list') {
-      const { sort, offset, limit } = parsePagingParams(req.query);
+      const { category, filter, offset, limit } = parsePagingParams(req.query);
       const page = await getDiscussionsPage({
         viewerUid: actor.uid,
         viewerIsMinor: actor.isMinor,
-        sort,
+        category,
+        filter,
         offset,
         limit,
       });
@@ -859,7 +881,12 @@ async function startServer() {
 
     if (action === 'create_discussion') {
       const check = validateCreateDiscussionInput(
-        (req.body ?? {}) as { title: unknown; prompt: unknown; sensitivity?: unknown },
+        (req.body ?? {}) as {
+          title: unknown;
+          prompt: unknown;
+          category?: unknown;
+          sensitivity?: unknown;
+        },
         { forceStandardSensitivity: actor.isMinor }
       );
       if (!check.ok) {
@@ -986,11 +1013,12 @@ async function startServer() {
 
   app.get('/api/unfiltered/discussions/public', async (req, res) => {
     try {
-      const { sort, offset, limit } = parsePagingParams(req.query);
+      const { category, filter, offset, limit } = parsePagingParams(req.query);
       const page = await getDiscussionsPage({
         viewerUid: null,
         viewerIsMinor: true,
-        sort,
+        category,
+        filter,
         offset,
         limit,
       });
@@ -1164,6 +1192,546 @@ async function startServer() {
       res.status(500).json({ error: 'Unable to mark demo notifications read.' });
     }
   });
+
+  // --- SIDEQUEST PERSISTENT MISSIONS & PROGRESS ROUTES ---
+  app.get('/api/sidequests/public', async (_req, res) => {
+    try {
+      const snapshot = await getSidequestsSnapshot(null);
+      res.json({ snapshot });
+    } catch (error: unknown) {
+      console.error('GET /api/sidequests/public error:', error);
+      res.status(500).json({ error: 'Unable to load SIDEQUEST missions.' });
+    }
+  });
+
+  app.get('/api/sidequests/me', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const snapshot = await getSidequestsSnapshot(req.user!.uid);
+      res.json({ snapshot });
+    } catch (error: unknown) {
+      console.error('GET /api/sidequests/me error:', error);
+      res.status(500).json({ error: 'Unable to load SIDEQUEST missions.' });
+    }
+  });
+
+  app.post('/api/sidequests/me', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const body = (req.body ?? {}) as Partial<CreateSidequestInput>;
+      const result = await createSidequestInDb(
+        { uid: req.user!.uid, creatorId: req.user!.uid },
+        {
+          title: typeof body.title === 'string' ? body.title : '',
+          description: typeof body.description === 'string' ? body.description : '',
+          detailedDescription:
+            typeof body.detailedDescription === 'string' ? body.detailedDescription : undefined,
+          scope: body.scope ?? 'daily',
+          difficulty: body.difficulty ?? 'easy',
+          category: typeof body.category === 'string' ? body.category : 'Communauté',
+          durationPreset: body.durationPreset,
+          objectiveLabel: typeof body.objectiveLabel === 'string' ? body.objectiveLabel : '',
+          targetSteps: typeof body.targetSteps === 'number' ? body.targetSteps : 1,
+          conditions: Array.isArray(body.conditions)
+            ? body.conditions.filter((c): c is string => typeof c === 'string')
+            : [],
+        }
+      );
+      if (!result.ok) {
+        res.status(400).json({ error: result.errorKey, errorKey: result.errorKey });
+        return;
+      }
+      res.status(201).json({ questId: result.questId, snapshot: result.snapshot });
+    } catch (error: unknown) {
+      console.error('POST /api/sidequests/me error:', error);
+      res.status(500).json({ error: 'Unable to create quest.' });
+    }
+  });
+
+  app.post('/api/sidequests/me/:questId/join', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const questId = String(req.params.questId || '').trim();
+      if (!SAFE_ID_PATTERN.test(questId)) {
+        res.status(400).json({ error: 'Invalid quest ID.' });
+        return;
+      }
+      const result = await joinSidequestInDb(req.user!.uid, questId);
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ snapshot: result.snapshot });
+    } catch (error: unknown) {
+      console.error('POST /api/sidequests/me/join error:', error);
+      res.status(500).json({ error: 'Unable to join quest.' });
+    }
+  });
+
+  app.post('/api/sidequests/me/:questId/progress', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const questId = String(req.params.questId || '').trim();
+      if (!SAFE_ID_PATTERN.test(questId)) {
+        res.status(400).json({ error: 'Invalid quest ID.' });
+        return;
+      }
+      const delta =
+        typeof (req.body as { delta?: unknown })?.delta === 'number'
+          ? (req.body as { delta: number }).delta
+          : 1;
+      const result = await advanceSidequestStepInDb(req.user!.uid, questId, delta);
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ snapshot: result.snapshot });
+    } catch (error: unknown) {
+      console.error('POST /api/sidequests/me/progress error:', error);
+      res.status(500).json({ error: 'Unable to save quest progress.' });
+    }
+  });
+
+  app.post('/api/sidequests/me/:questId/complete', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const questId = String(req.params.questId || '').trim();
+      if (!SAFE_ID_PATTERN.test(questId)) {
+        res.status(400).json({ error: 'Invalid quest ID.' });
+        return;
+      }
+      const result = await completeSidequestInDb(req.user!.uid, questId);
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ snapshot: result.snapshot, progression: result.progression });
+    } catch (error: unknown) {
+      console.error('POST /api/sidequests/me/complete error:', error);
+      res.status(500).json({ error: 'Unable to complete quest.' });
+    }
+  });
+
+  app.get('/api/sidequests/demo/:profileId', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const snapshot = await getSidequestsSnapshot(`demo:${profileId}`);
+      res.json({ snapshot });
+    } catch (error: unknown) {
+      console.error('GET /api/sidequests/demo error:', error);
+      res.status(500).json({ error: 'Unable to load demo SIDEQUEST missions.' });
+    }
+  });
+
+  app.post('/api/sidequests/demo/:profileId', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const body = (req.body ?? {}) as Partial<CreateSidequestInput>;
+      const result = await createSidequestInDb(
+        { uid: `demo:${profileId}`, creatorId: profileId },
+        {
+          title: typeof body.title === 'string' ? body.title : '',
+          description: typeof body.description === 'string' ? body.description : '',
+          detailedDescription:
+            typeof body.detailedDescription === 'string' ? body.detailedDescription : undefined,
+          scope: body.scope ?? 'daily',
+          difficulty: body.difficulty ?? 'easy',
+          category: typeof body.category === 'string' ? body.category : 'Communauté',
+          durationPreset: body.durationPreset,
+          objectiveLabel: typeof body.objectiveLabel === 'string' ? body.objectiveLabel : '',
+          targetSteps: typeof body.targetSteps === 'number' ? body.targetSteps : 1,
+          conditions: Array.isArray(body.conditions)
+            ? body.conditions.filter((c): c is string => typeof c === 'string')
+            : [],
+        }
+      );
+      if (!result.ok) {
+        res.status(400).json({ error: result.errorKey, errorKey: result.errorKey });
+        return;
+      }
+      res.status(201).json({ questId: result.questId, snapshot: result.snapshot });
+    } catch (error: unknown) {
+      console.error('POST /api/sidequests/demo error:', error);
+      res.status(500).json({ error: 'Unable to create demo quest.' });
+    }
+  });
+
+  app.post('/api/sidequests/demo/:profileId/:questId/join', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const questId = String(req.params.questId || '').trim();
+      if (!SAFE_ID_PATTERN.test(questId)) {
+        res.status(400).json({ error: 'Invalid quest ID.' });
+        return;
+      }
+      const result = await joinSidequestInDb(`demo:${profileId}`, questId);
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ snapshot: result.snapshot });
+    } catch (error: unknown) {
+      console.error('POST /api/sidequests/demo/join error:', error);
+      res.status(500).json({ error: 'Unable to join demo quest.' });
+    }
+  });
+
+  app.post('/api/sidequests/demo/:profileId/:questId/progress', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const questId = String(req.params.questId || '').trim();
+      if (!SAFE_ID_PATTERN.test(questId)) {
+        res.status(400).json({ error: 'Invalid quest ID.' });
+        return;
+      }
+      const delta =
+        typeof (req.body as { delta?: unknown })?.delta === 'number'
+          ? (req.body as { delta: number }).delta
+          : 1;
+      const result = await advanceSidequestStepInDb(`demo:${profileId}`, questId, delta);
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ snapshot: result.snapshot });
+    } catch (error: unknown) {
+      console.error('POST /api/sidequests/demo/progress error:', error);
+      res.status(500).json({ error: 'Unable to save demo quest progress.' });
+    }
+  });
+
+  app.post('/api/sidequests/demo/:profileId/:questId/complete', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const questId = String(req.params.questId || '').trim();
+      if (!SAFE_ID_PATTERN.test(questId)) {
+        res.status(400).json({ error: 'Invalid quest ID.' });
+        return;
+      }
+      const result = await completeSidequestInDb(`demo:${profileId}`, questId);
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ snapshot: result.snapshot, progression: result.progression });
+    } catch (error: unknown) {
+      console.error('POST /api/sidequests/demo/complete error:', error);
+      res.status(500).json({ error: 'Unable to complete demo quest.' });
+    }
+  });
+
+  // --- COLLECTIVE SIDEQUEST ROUTES (Teams, Community Invites, Verifiable Contributions, Chat, Single-Reward Validation) ---
+  const DEMO_AVATAR_BY_PROFILE: Record<string, string> = {
+    user_maya: '/src/assets/images/avatar_maya_1796588028028.jpg',
+    user_leo: '/src/assets/images/avatar_leo_1796588028238.jpg',
+    user_sora: '/src/assets/images/avatar_sora_1796588028564.jpg',
+  };
+
+  const resolveDemoCollectiveActor = async (profileId: string): Promise<CollectiveActor> => {
+    const profileRow = await getUserProfileByUid(`demo:${profileId}`);
+    const defaults = DEMO_PROFILE_CREATOR_INFO[profileId] ?? {
+      name: 'Membre VIBE',
+      username: 'membre.vibe',
+      xp: 100,
+      role: 'member' as const,
+    };
+    return {
+      uid: `demo:${profileId}`,
+      profileId,
+      displayName: profileRow?.displayName || defaults.name,
+      username: profileRow?.username || defaults.username,
+      avatarUrl:
+        profileRow?.avatarUrl ||
+        DEMO_AVATAR_BY_PROFILE[profileId] ||
+        '/src/assets/images/avatar_maya_1796588028028.jpg',
+    };
+  };
+
+  const resolveAuthCollectiveActor = async (req: AuthRequest): Promise<CollectiveActor> => {
+    const uid = req.user!.uid;
+    const profileRow = await getUserProfileByUid(uid);
+    return {
+      uid,
+      profileId: uid,
+      displayName: profileRow?.displayName || req.user?.name || 'Membre VIBE',
+      username: profileRow?.username || 'membre.vibe',
+      avatarUrl:
+        profileRow?.avatarUrl || '/src/assets/images/avatar_maya_1796588028028.jpg',
+    };
+  };
+
+  const parseCollectiveQuestPayload = (rawBody: unknown): CreateCollectiveQuestInput => {
+    const body = (rawBody ?? {}) as Partial<CreateCollectiveQuestInput>;
+    return {
+      title: typeof body.title === 'string' ? body.title : '',
+      description: typeof body.description === 'string' ? body.description : '',
+      detailedDescription:
+        typeof body.detailedDescription === 'string' ? body.detailedDescription : undefined,
+      cadence: body.cadence ?? 'weekly',
+      difficulty: body.difficulty ?? 'medium',
+      category: typeof body.category === 'string' ? body.category : 'Communauté',
+      communityId: typeof body.communityId === 'string' ? body.communityId : '',
+      teamName: typeof body.teamName === 'string' ? body.teamName : '',
+      durationPreset: body.durationPreset,
+      objectiveLabel: typeof body.objectiveLabel === 'string' ? body.objectiveLabel : '',
+      targetSteps: typeof body.targetSteps === 'number' ? body.targetSteps : 3,
+      conditions: Array.isArray(body.conditions)
+        ? body.conditions.filter((c): c is string => typeof c === 'string')
+        : [],
+      invitedProfileIds: Array.isArray(body.invitedProfileIds)
+        ? body.invitedProfileIds.filter((id): id is string => typeof id === 'string')
+        : [],
+    };
+  };
+
+  const handleCollectiveAction = async (
+    actor: CollectiveActor,
+    action:
+      | 'create'
+      | 'join'
+      | 'invite'
+      | 'respond_invite'
+      | 'contribute'
+      | 'message'
+      | 'validate',
+    req: express.Request,
+    res: express.Response
+  ) => {
+    if (action === 'create') {
+      const payload = parseCollectiveQuestPayload(req.body);
+      const result = await createCollectiveQuestInDb(actor, payload, getSidequestsSnapshot);
+      if (!result.ok) {
+        res.status(400).json({ error: result.errorKey, errorKey: result.errorKey });
+        return;
+      }
+      res.status(201).json({ questId: result.questId, snapshot: result.snapshot });
+      return;
+    }
+
+    if (action === 'respond_invite') {
+      const inviteId = String(req.params.inviteId || '').trim();
+      if (!SAFE_ID_PATTERN.test(inviteId)) {
+        res.status(400).json({ error: 'Invalid invite ID.' });
+        return;
+      }
+      const rawAction = (req.body as { action?: unknown } | undefined)?.action;
+      const inviteAction = rawAction === 'decline' ? 'decline' : rawAction === 'accept' ? 'accept' : null;
+      if (!inviteAction) {
+        res.status(400).json({ error: 'Invalid invite response action.' });
+        return;
+      }
+      const result = await respondToCollectiveInviteInDb(
+        actor,
+        inviteId,
+        inviteAction,
+        getSidequestsSnapshot
+      );
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ snapshot: result.snapshot });
+      return;
+    }
+
+    const questId = String(req.params.questId || '').trim();
+    if (!SAFE_ID_PATTERN.test(questId)) {
+      res.status(400).json({ error: 'Invalid quest ID.' });
+      return;
+    }
+
+    if (action === 'join') {
+      const result = await joinCollectiveTeamInDb(actor, questId, getSidequestsSnapshot);
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ snapshot: result.snapshot });
+      return;
+    }
+
+    if (action === 'invite') {
+      const rawTargets = (req.body as { targetIds?: unknown } | undefined)?.targetIds;
+      const targetIds = Array.isArray(rawTargets)
+        ? rawTargets.filter((id): id is string => typeof id === 'string')
+        : [];
+      const result = await inviteCommunityMembersInDb(
+        actor,
+        questId,
+        targetIds,
+        getSidequestsSnapshot
+      );
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error });
+        return;
+      }
+      res.json({ snapshot: result.snapshot });
+      return;
+    }
+
+    if (action === 'contribute') {
+      const body = (req.body ?? {}) as {
+        proofType?: unknown;
+        proofSummary?: unknown;
+        stepsDelta?: unknown;
+      };
+      const result = await submitCollectiveContributionInDb(
+        actor,
+        questId,
+        {
+          proofType: body.proofType,
+          proofSummary: body.proofSummary,
+          stepsDelta: body.stepsDelta,
+        },
+        getSidequestsSnapshot
+      );
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error, errorKey: result.error });
+        return;
+      }
+      res.status(201).json({ snapshot: result.snapshot });
+      return;
+    }
+
+    if (action === 'message') {
+      const rawBody = (req.body as { body?: unknown } | undefined)?.body;
+      const result = await postCollectiveMessageInDb(
+        actor,
+        questId,
+        rawBody,
+        getSidequestsSnapshot
+      );
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error, errorKey: result.error });
+        return;
+      }
+      res.status(201).json({ snapshot: result.snapshot });
+      return;
+    }
+
+    const result = await validateCollectiveQuestInDb(actor, questId, getSidequestsSnapshot);
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.json({
+      snapshot: result.snapshot,
+      progression: result.progression,
+      rewardedCount: result.rewardedCount,
+    });
+  };
+
+  const withAuthCollective =
+    (
+      action:
+        | 'create'
+        | 'join'
+        | 'invite'
+        | 'respond_invite'
+        | 'contribute'
+        | 'message'
+        | 'validate'
+    ) =>
+    async (req: AuthRequest, res: express.Response) => {
+      try {
+        const actor = await resolveAuthCollectiveActor(req);
+        await handleCollectiveAction(actor, action, req, res);
+      } catch (error: unknown) {
+        console.error(`Auth collective action (${action}) error:`, error);
+        res.status(500).json({ error: 'Unable to process collective quest action.' });
+      }
+    };
+
+  const withDemoCollective =
+    (
+      action:
+        | 'create'
+        | 'join'
+        | 'invite'
+        | 'respond_invite'
+        | 'contribute'
+        | 'message'
+        | 'validate'
+    ) =>
+    async (req: express.Request, res: express.Response) => {
+      const profileId = String(req.params.profileId || '');
+      if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+        res.status(403).json({ error: 'Forbidden demo profile ID.' });
+        return;
+      }
+      try {
+        const actor = await resolveDemoCollectiveActor(profileId);
+        await handleCollectiveAction(actor, action, req, res);
+      } catch (error: unknown) {
+        console.error(`Demo collective action (${action}) error:`, error);
+        res.status(500).json({ error: 'Unable to process collective quest action.' });
+      }
+    };
+
+  app.post('/api/sidequests/me/collective', requireAuth, withAuthCollective('create'));
+  app.post(
+    '/api/sidequests/me/collective/invites/:inviteId/respond',
+    requireAuth,
+    withAuthCollective('respond_invite')
+  );
+  app.post('/api/sidequests/me/:questId/collective/join', requireAuth, withAuthCollective('join'));
+  app.post('/api/sidequests/me/:questId/collective/invite', requireAuth, withAuthCollective('invite'));
+  app.post(
+    '/api/sidequests/me/:questId/collective/contribute',
+    requireAuth,
+    withAuthCollective('contribute')
+  );
+  app.post(
+    '/api/sidequests/me/:questId/collective/messages',
+    requireAuth,
+    withAuthCollective('message')
+  );
+  app.post(
+    '/api/sidequests/me/:questId/collective/validate',
+    requireAuth,
+    withAuthCollective('validate')
+  );
+
+  app.post('/api/sidequests/demo/:profileId/collective', withDemoCollective('create'));
+  app.post(
+    '/api/sidequests/demo/:profileId/collective/invites/:inviteId/respond',
+    withDemoCollective('respond_invite')
+  );
+  app.post(
+    '/api/sidequests/demo/:profileId/:questId/collective/join',
+    withDemoCollective('join')
+  );
+  app.post(
+    '/api/sidequests/demo/:profileId/:questId/collective/invite',
+    withDemoCollective('invite')
+  );
+  app.post(
+    '/api/sidequests/demo/:profileId/:questId/collective/contribute',
+    withDemoCollective('contribute')
+  );
+  app.post(
+    '/api/sidequests/demo/:profileId/:questId/collective/messages',
+    withDemoCollective('message')
+  );
+  app.post(
+    '/api/sidequests/demo/:profileId/:questId/collective/validate',
+    withDemoCollective('validate')
+  );
 
   const isProd = process.env['NODE_ENV'] === 'production';
   const distDir = path.resolve(__dirname, 'dist');

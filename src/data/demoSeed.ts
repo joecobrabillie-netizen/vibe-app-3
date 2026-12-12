@@ -212,6 +212,10 @@ export const DEMO_SEED_STATE: VibeDemoState = {
         fr: 'Prends une photo sans filtre dans ton quartier et partage une phrase sur ce que tu ressens.',
         en: 'Take an unfiltered dusk photo in your neighborhood and share one honest sentence about it.',
       },
+      detailedDescription: {
+        fr: 'Sors quelques minutes au crépuscule, observe les contrastes du ciel et capture un cliché brut sans retouche lourde. Partage ensuite ton ressenti dans la communauté Photo & Cinéma pour inspirer les autres membres.',
+        en: 'Step outside around dusk, watch the sky contrast, and take a raw candid photo without heavy filters. Share what the moment felt like inside Photo & Cinema.',
+      },
       scope: 'daily',
       difficulty: 'easy',
       xpReward: 5,
@@ -219,6 +223,27 @@ export const DEMO_SEED_STATE: VibeDemoState = {
       participantsCount: 312,
       category: 'Photo & Cinéma',
       deadlineLabel: { fr: 'Expire dans 8h', en: 'Ends in 8h' },
+      durationLabel: { fr: '24 heures', en: '24 hours' },
+      expiresAt: new Date(Date.now() + 8 * 3600 * 1000).toISOString(),
+      objectiveLabel: {
+        fr: '1 cliché lumière bleue capturé',
+        en: '1 blue-hour photo captured',
+      },
+      targetSteps: 1,
+      conditions: [
+        {
+          fr: 'Rejoindre la mission avant la fin du compteur de 24h.',
+          en: 'Join the mission before the 24-hour window closes.',
+        },
+        {
+          fr: 'Capturer une photo authentique sans filtre ni lien externe.',
+          en: 'Take an authentic photo with no heavy filters or external links.',
+        },
+        {
+          fr: 'Rédiger une courte légende sincère sur le moment vécu.',
+          en: 'Write one honest sentence describing the moment.',
+        },
+      ],
     },
     {
       id: 'quest_weekly_1',
@@ -230,6 +255,10 @@ export const DEMO_SEED_STATE: VibeDemoState = {
         fr: 'Trouve un membre dans Midnight Synths et assemblez un sample ensemble cette semaine.',
         en: 'Pair up with someone in Midnight Synths and layer one shared audio sketch this week.',
       },
+      detailedDescription: {
+        fr: 'Collabore avec un autre créateur sonore de VIBE pour enregistrer une esquisse musicale de 45 secondes. L’un pose la base rythmique ou les accords, l’autre ajoute une texture mélodique ou vocale.',
+        en: 'Team up with another VIBE sound creator to record a 45-second sketch. One member lays down drums or chords, the other layers a melody or vocal texture.',
+      },
       scope: 'weekly',
       difficulty: 'medium',
       xpReward: 25,
@@ -237,6 +266,27 @@ export const DEMO_SEED_STATE: VibeDemoState = {
       participantsCount: 148,
       category: 'Musique & Prod',
       deadlineLabel: { fr: '4 jours restants', en: '4 days left' },
+      durationLabel: { fr: '7 jours', en: '7 days' },
+      expiresAt: new Date(Date.now() + 4 * 24 * 3600 * 1000).toISOString(),
+      objectiveLabel: {
+        fr: '3 étapes de co-création musicale',
+        en: '3 music co-creation milestones',
+      },
+      targetSteps: 3,
+      conditions: [
+        {
+          fr: 'Trouver un binôme dans la communauté Midnight Synths.',
+          en: 'Pair up with a collaborator in Midnight Synths.',
+        },
+        {
+          fr: 'Enregistrer une boucle de base et une piste complémentaire (45s).',
+          en: 'Record a base loop and one complementary layer (45s).',
+        },
+        {
+          fr: 'Valider le mix final et noter le BPM du projet.',
+          en: 'Finalize the sketch mix and note your project BPM.',
+        },
+      ],
     },
     {
       id: 'quest_global_1',
@@ -248,13 +298,81 @@ export const DEMO_SEED_STATE: VibeDemoState = {
         fr: 'Remplace 30 minutes de scroll par une création manuelle, une sortie ou un appel vocal avec un ami.',
         en: 'Swap 30 minutes of passive scrolling for hands-on making, a walk, or calling a friend.',
       },
+      detailedDescription: {
+        fr: 'Pendant 48 heures consécutives, coupe le défilement automatique le soir et consacre au moins 30 minutes par session à une activité réelle : dessin, lecture, instrument ou marche en extérieur.',
+        en: 'Across 48 consecutive hours, cut passive evening scrolling and dedicate at least 30 minutes per session to tactile making, reading, playing music, or walking outdoors.',
+      },
       scope: 'global',
       difficulty: 'hard',
       xpReward: 25,
       creatorId: 'user_sora',
       participantsCount: 1840,
       category: 'Bien-être & Culture',
-      deadlineLabel: { fr: 'Défi international', en: 'Global challenge' },
+      deadlineLabel: { fr: 'Défi international · 48h', en: 'Global challenge · 48h' },
+      durationLabel: { fr: '48 heures', en: '48 hours' },
+      expiresAt: new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString(),
+      objectiveLabel: {
+        fr: '2 sessions de 30 min hors écran',
+        en: '2 screen-free 30-minute sessions',
+      },
+      targetSteps: 2,
+      conditions: [
+        {
+          fr: 'Activer un créneau de 30 min sans scroll passif (Jour 1).',
+          en: 'Complete one 30-min passive-scroll-free block (Day 1).',
+        },
+        {
+          fr: 'Renouveler la session créative ou sportive le lendemain (Jour 2).',
+          en: 'Repeat a creative or outdoor session on Day 2.',
+        },
+        {
+          fr: 'Partager ton ressenti positif à la fin des 48h.',
+          en: 'Share your takeaway at the end of the 48 hours.',
+        },
+      ],
+    },
+    {
+      id: 'quest_extreme_1',
+      title: {
+        fr: 'Sprint Studio 72h : Zine ou EP 3 titres',
+        en: '72h Studio Sprint: Mini Zine or 3-Track EP',
+      },
+      description: {
+        fr: 'Produis un projet complet en 3 jours (3 planches illustrées, 3 démos ou 3 prototypes).',
+        en: 'Produce a complete 3-part creative project in 72 hours (3 zine spreads, demos, or prototypes).',
+      },
+      detailedDescription: {
+        fr: 'Le défi ultime SIDEQUEST pour repousser ta régularité créative : planifie le concept le jour 1, produis la matière brute le jour 2, finalise et publie ton rendu le jour 3 sans jamais brûler les étapes.',
+        en: 'The flagship SIDEQUEST marathon to push your creative consistency: map out your concept on day 1, produce raw drafts on day 2, and finalize your showcase on day 3.',
+      },
+      scope: 'global',
+      difficulty: 'extreme',
+      xpReward: 50,
+      creatorId: 'user_sora',
+      participantsCount: 92,
+      category: 'Création',
+      deadlineLabel: { fr: '72 heures', en: '72 hours' },
+      durationLabel: { fr: '72 heures', en: '72 hours' },
+      expiresAt: new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString(),
+      objectiveLabel: {
+        fr: '3 pièces créatives livrées en 72h',
+        en: '3 creative pieces delivered in 72h',
+      },
+      targetSteps: 3,
+      conditions: [
+        {
+          fr: 'Définir le thème et la palette du projet dès le démarrage.',
+          en: 'Lock your project theme and palette at kickoff.',
+        },
+        {
+          fr: 'Réaliser 3 créations originales cohérentes étape par étape.',
+          en: 'Produce 3 cohesive original pieces step by step.',
+        },
+        {
+          fr: 'Publier un résumé de ton processus créatif sur VIBE.',
+          en: 'Post a behind-the-scenes summary on VIBE.',
+        },
+      ],
     },
     {
       id: 'quest_friend_1',
@@ -266,6 +384,10 @@ export const DEMO_SEED_STATE: VibeDemoState = {
         fr: 'Un album, un film et un lieu réel à tester cette semaine entre amis.',
         en: 'Share one album, one film, and one real-world spot to visit with friends.',
       },
+      detailedDescription: {
+        fr: 'Prends le temps d’écrire à un ami proche sur VIBE pour vous recommander trois coups de cœur culturels hors des tendances virales : un album marquant, un film et un lieu convivial de votre ville.',
+        en: 'Message a close friend on VIBE to exchange three thoughtful cultural picks beyond viral trends: an album, a film, and a cozy local spot.',
+      },
       scope: 'friend',
       difficulty: 'easy',
       xpReward: 5,
@@ -273,6 +395,66 @@ export const DEMO_SEED_STATE: VibeDemoState = {
       participantsCount: 64,
       category: 'Culture',
       deadlineLabel: { fr: 'Complétée', en: 'Completed' },
+      durationLabel: { fr: '7 jours', en: '7 days' },
+      expiresAt: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(),
+      objectiveLabel: {
+        fr: '3 recommandations partagées',
+        en: '3 cultural picks shared',
+      },
+      targetSteps: 3,
+      conditions: [
+        {
+          fr: 'Choisir 1 album et 1 film coup de cœur.',
+          en: 'Pick 1 favorite album and 1 film.',
+        },
+        {
+          fr: 'Proposer 1 lieu culturel ou café créatif local.',
+          en: 'Suggest 1 real-world cultural venue or creative spot.',
+        },
+        {
+          fr: 'Envoyer la sélection à un ami VIBE.',
+          en: 'Send the selection to a VIBE friend.',
+        },
+      ],
+    },
+    {
+      id: 'quest_expired_1',
+      title: {
+        fr: 'Archive Studio · Session photo nocturne d’hiver',
+        en: 'Studio Archive · Winter Night Photo Session',
+      },
+      description: {
+        fr: 'Mission éphémère terminée : capture les lumières néon et reflets de pluie en ville.',
+        en: 'Ended flash mission: capture city neon lights and rain reflections.',
+      },
+      detailedDescription: {
+        fr: 'Cette mission temporaire de 12 heures est désormais clôturée. Consulte les conditions archivées pour préparer les prochains sprints photo.',
+        en: 'This 12-hour flash mission has now closed. Review the archived conditions to prepare for upcoming photo sprints.',
+      },
+      scope: 'daily',
+      difficulty: 'medium',
+      xpReward: 25,
+      creatorId: 'user_maya',
+      participantsCount: 215,
+      category: 'Photo & Cinéma',
+      deadlineLabel: { fr: 'Expirée', en: 'Expired' },
+      durationLabel: { fr: '12 heures', en: '12 hours' },
+      expiresAt: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
+      objectiveLabel: {
+        fr: '2 clichés nocturnes archivés',
+        en: '2 night shots archived',
+      },
+      targetSteps: 2,
+      conditions: [
+        {
+          fr: 'Rejoindre le sprint avant la clôture du chrono de 12h.',
+          en: 'Join the sprint before the 12-hour deadline.',
+        },
+        {
+          fr: 'Capturer 2 photos urbaines avec reflets lumineux.',
+          en: 'Capture 2 urban shots with light reflections.',
+        },
+      ],
     },
   ],
   achievements: [

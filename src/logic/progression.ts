@@ -1,4 +1,5 @@
 import {
+  EXTREME_QUEST_XP,
   getLevelProgress,
   getRankFromXP,
   GRAND_QUEST_XP,
@@ -37,8 +38,8 @@ export interface CompletedQuestEntry {
   questId: string;
   titleFr: string;
   titleEn: string;
-  scope: 'daily' | 'weekly' | 'global' | 'friend';
-  difficulty: 'easy' | 'medium' | 'hard';
+  scope: 'daily' | 'weekly' | 'global' | 'friend' | 'event';
+  difficulty: 'easy' | 'medium' | 'hard' | 'extreme';
   category: string;
   xpAwarded: number;
   completedAt: string;
@@ -408,13 +409,13 @@ export interface RealXpEventPayload {
   xpAmount: number;
   questMeta?: {
     scope: 'daily' | 'weekly' | 'global' | 'friend';
-    difficulty: 'easy' | 'medium' | 'hard';
+    difficulty: 'easy' | 'medium' | 'hard' | 'extreme';
     category: string;
   };
 }
 
 const VALID_SCOPES = new Set(['daily', 'weekly', 'global', 'friend']);
-const VALID_DIFFICULTIES = new Set(['easy', 'medium', 'hard']);
+const VALID_DIFFICULTIES = new Set(['easy', 'medium', 'hard', 'extreme']);
 
 /**
  * Validates that an incoming XP event represents a real, bounded in-app action
@@ -445,7 +446,11 @@ export function validateRealXpEventPayload(
 
   const xpAmount = typeof obj.xpAmount === 'number' ? Math.floor(obj.xpAmount) : 0;
   if (actionType === 'quest_completed') {
-    if (xpAmount !== SMALL_QUEST_XP && xpAmount !== GRAND_QUEST_XP) {
+    if (
+      xpAmount !== SMALL_QUEST_XP &&
+      xpAmount !== GRAND_QUEST_XP &&
+      xpAmount !== EXTREME_QUEST_XP
+    ) {
       return { ok: false, error: 'Quest XP must match official VIBE reward tiers.' };
     }
     const meta = obj.questMeta as Record<string, unknown> | undefined;
@@ -467,7 +472,7 @@ export function validateRealXpEventPayload(
         xpAmount,
         questMeta: {
           scope: scope as 'daily' | 'weekly' | 'global' | 'friend',
-          difficulty: difficulty as 'easy' | 'medium' | 'hard',
+          difficulty: difficulty as 'easy' | 'medium' | 'hard' | 'extreme',
           category,
         },
       },

@@ -58,19 +58,47 @@ export interface TranslationDictionary {
     scopesAriaLabel: string;
     filters: {
       all: string;
+      collective: string;
       daily: string;
       weekly: string;
       global: string;
       friend: string;
+      event: string;
     };
     difficulty: {
       easy: string;
       medium: string;
       hard: string;
+      extreme: string;
+    };
+    statuses: {
+      available: string;
+      in_progress: string;
+      completed: string;
+      expired: string;
     };
     joinQuest: string;
+    advanceStep: string;
     completeQuest: string;
     completed: string;
+    expiredAction: string;
+    alreadyCompletedHint: string;
+    expiredHint: string;
+    objectiveIncompleteHint: string;
+    openDetails: string;
+    backToQuests: string;
+    detailsTitle: string;
+    detailedBriefLabel: string;
+    categoryLabel: string;
+    difficultyLabel: string;
+    durationLabel: string;
+    rewardLabel: string;
+    objectiveLabel: string;
+    progressLabel: string;
+    statusLabel: string;
+    conditionsTitle: string;
+    conditionsSubtitle: string;
+    stepsUnit: string;
     participants: string;
     xpProgress: string;
     level: string;
@@ -94,6 +122,7 @@ export interface TranslationDictionary {
     rankTitleLabel: string;
     smallChallengeLabel: string;
     grandChallengeLabel: string;
+    extremeChallengeLabel: string;
     nextRankLabel: string;
     xpMissingSuffix: string;
     maxRankLabel: string;
@@ -110,6 +139,66 @@ export interface TranslationDictionary {
     celebrationSubtitle: string;
     celebrationBadgeNotice: string;
     celebrationCta: string;
+    collective: {
+      badge: string;
+      cadences: {
+        daily: string;
+        weekly: string;
+        event: string;
+      };
+      invitesBannerTitle: string;
+      invitesBannerSubtitle: string;
+      invitedByLabel: string;
+      acceptInvite: string;
+      declineInvite: string;
+      inviteAcceptedToast: string;
+      inviteDeclinedToast: string;
+      joinTeam: string;
+      teamJoinedToast: string;
+      teamFullError: string;
+      collectiveProgressLabel: string;
+      teamNameLabel: string;
+      participantsTitle: string;
+      captainRole: string;
+      memberRole: string;
+      eligibleBadge: string;
+      needsContributionBadge: string;
+      rewardedBadge: string;
+      contributionsCountSuffix: string;
+      inviteSectionTitle: string;
+      inviteSelectPlaceholder: string;
+      inviteButton: string;
+      inviteSentToast: string;
+      pendingInviteTag: string;
+      noEligibleCandidates: string;
+      contributeTitle: string;
+      contributeSubtitle: string;
+      proofTypeLabel: string;
+      proofTypes: {
+        milestone_log: string;
+        creative_note: string;
+        community_post: string;
+      };
+      proofSummaryLabel: string;
+      proofSummaryPlaceholder: string;
+      stepsDeltaLabel: string;
+      submitContribution: string;
+      contributionAddedToast: string;
+      verifiedLogTitle: string;
+      verifiedLogEmpty: string;
+      verificationCodePrefix: string;
+      validateTeamBtn: string;
+      rewardsDistributedToast: string;
+      rewardsAlreadyLocked: string;
+      objectiveIncompleteLock: string;
+      noVerifiedContributorsLock: string;
+      discussionTitle: string;
+      discussionSubtitle: string;
+      discussionEmpty: string;
+      discussionPlaceholder: string;
+      sendMessageBtn: string;
+      joinToParticipateHint: string;
+    };
   };
   vibe: {
     title: string;
@@ -242,6 +331,16 @@ export interface TranslationDictionary {
     showThreadReplies: string;
     hideThreadReplies: string;
     moderationMenuAria: string;
+    discussionCategoriesLabel: string;
+    allDiscussionCategories: string;
+    debateFilterAll: string;
+    debateFilterTrending: string;
+    debateFilterRecent: string;
+    debateFilterMostCommented: string;
+    debateFilterDailyQuestion: string;
+    dailyQuestionBadge: string;
+    emptyFilteredDiscussions: string;
+    resetDiscussionFilters: string;
   };
   discover: {
     title: string;
@@ -535,9 +634,29 @@ export interface TranslationDictionary {
     pollAntiAbuseHint: string;
     questTitleLabel: string;
     questDescLabel: string;
+    questDetailedDescLabel: string;
+    questDetailedDescPlaceholder: string;
     questScopeLabel: string;
     questDifficultyLabel: string;
+    questCategoryLabel: string;
+    questDurationLabel: string;
+    questObjectiveLabel: string;
+    questObjectivePlaceholder: string;
+    questTargetStepsLabel: string;
+    questConditionsLabel: string;
+    questConditionsPlaceholder: string;
     defaultQuestCategory: string;
+    questModeLabel: string;
+    questModeSolo: string;
+    questModeCollective: string;
+    collectiveCadenceLabel: string;
+    collectiveCommunityLabel: string;
+    collectiveTeamNameLabel: string;
+    collectiveTeamNamePlaceholder: string;
+    collectiveInvitesLabel: string;
+    collectiveNoMembersHint: string;
+    collectiveCreateHint: string;
+    discussionCategoryLabel: string;
     discussionTitleLabel: string;
     discussionPromptLabel: string;
     sensitivityLabel: string;
@@ -562,6 +681,14 @@ export interface TranslationDictionary {
     minLength: string;
     selectCommunity: string;
     questTitleShort: string;
+    questObjectiveRequired: string;
+    questCategoryRequired: string;
+    questConditionsRequired: string;
+    collectiveTeamNameRequired: string;
+    collectiveCommunityRequired: string;
+    contributionSummaryShort: string;
+    contributionInvalidType: string;
+    missionMessageShort: string;
     reportSuccess: string;
     unsafeContactInfo: string;
     rateLimitReached: string;
@@ -809,19 +936,47 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       scopesAriaLabel: 'Portées des quêtes',
       filters: {
         all: 'Toutes',
+        collective: 'Collectives',
         daily: 'Quotidiennes',
         weekly: 'Hebdo',
         global: 'Globales',
         friend: 'Entre amis',
+        event: 'Événementielles',
       },
       difficulty: {
-        easy: 'Accessible',
-        medium: 'Intermédiaire',
-        hard: 'Intense',
+        easy: 'Facile',
+        medium: 'Moyenne',
+        hard: 'Difficile',
+        extreme: 'Extrême',
+      },
+      statuses: {
+        available: 'Disponible',
+        in_progress: 'En cours',
+        completed: 'Terminée',
+        expired: 'Expirée',
       },
       joinQuest: 'Rejoindre',
+      advanceStep: '+1 étape',
       completeQuest: 'Valider la quête',
-      completed: 'Accomplie',
+      completed: 'Terminée',
+      expiredAction: 'Expirée',
+      alreadyCompletedHint: 'Quête déjà validée (récompense XP attribuée une seule fois).',
+      expiredHint: 'Cette mission est expirée et ne peut plus être validée.',
+      objectiveIncompleteHint: 'Complète toutes les étapes de l’objectif avant de valider.',
+      openDetails: 'Voir les détails',
+      backToQuests: 'Retour aux quêtes',
+      detailsTitle: 'Détails de la mission',
+      detailedBriefLabel: 'Brief complet de la mission',
+      categoryLabel: 'Catégorie',
+      difficultyLabel: 'Difficulté',
+      durationLabel: 'Durée',
+      rewardLabel: 'Récompense',
+      objectiveLabel: 'Objectif mesurable',
+      progressLabel: 'Progression',
+      statusLabel: 'Statut',
+      conditionsTitle: 'Conditions nécessaires pour réussir la mission',
+      conditionsSubtitle: 'Valide chaque prérequis ci-dessous pour débloquer ta récompense XP.',
+      stepsUnit: 'étapes',
       participants: 'participants',
       xpProgress: 'Progression XP',
       level: 'Niveau',
@@ -845,6 +1000,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       rankTitleLabel: 'CRÉATEUR STUDIO',
       smallChallengeLabel: 'Petit défi',
       grandChallengeLabel: 'Grand défi',
+      extremeChallengeLabel: 'Défi extrême',
       nextRankLabel: 'Prochain rang :',
       xpMissingSuffix: 'XP restants',
       maxRankLabel: 'Rang maximum atteint · Statut certifié actif',
@@ -853,7 +1009,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       vibeurBadgeAria: 'Certifié VIBEUR (10 000+ XP)',
       viewAllRanks: 'Voir tous les rangs (Bronze 1 → VIBEUR)',
       ranksDrawerTitle: 'Grille officielle des 13 rangs',
-      ranksDrawerSubtitle: 'Valide des petits défis (+5 XP) et des grands défis (+25 XP) pour décrocher la certification VIBEUR à 10 000 XP.',
+      ranksDrawerSubtitle: 'Valide des quêtes Faciles (+5 XP), Moyennes/Difficiles (+25 XP) et Extrêmes (+50 XP) pour décrocher la certification VIBEUR à 10 000 XP.',
       currentRankTag: 'Rang actuel',
       reachedRankTag: 'Atteint',
       xpThresholdPlus: '10 000 XP et +',
@@ -861,6 +1017,66 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       celebrationSubtitle: 'Tu as franchi le cap des 10 000 XP sur SIDEQUEST et débloqué le rang suprême.',
       celebrationBadgeNotice: 'Ton badge lumineux VIBEUR Certifié s’affiche désormais à côté de ton nom sur tout VIBE.',
       celebrationCta: 'Continuer l’aventure',
+      collective: {
+        badge: 'Quête collective',
+        cadences: {
+          daily: 'Collective · Quotidienne',
+          weekly: 'Collective · Hebdo',
+          event: 'Collective · Événement',
+        },
+        invitesBannerTitle: 'Invitations d’équipe en attente',
+        invitesBannerSubtitle: 'Des membres de tes communautés t’ont invité à rejoindre une mission collective.',
+        invitedByLabel: 'Invité(e) par',
+        acceptInvite: 'Rejoindre l’équipe',
+        declineInvite: 'Décliner',
+        inviteAcceptedToast: 'Tu as rejoint l’équipe collective !',
+        inviteDeclinedToast: 'Invitation déclinée.',
+        joinTeam: 'Rejoindre l’équipe',
+        teamJoinedToast: 'Bienvenue dans l’équipe ! Tu peux maintenant contribuer.',
+        teamFullError: 'Cette équipe a déjà atteint la limite de membres.',
+        collectiveProgressLabel: 'Progression collective',
+        teamNameLabel: 'Équipe',
+        participantsTitle: 'Participants de l’équipe',
+        captainRole: 'Capitaine',
+        memberRole: 'Membre',
+        eligibleBadge: 'Éligible XP',
+        needsContributionBadge: '1+ contribution requise',
+        rewardedBadge: 'XP distribués',
+        contributionsCountSuffix: 'contrib.',
+        inviteSectionTitle: 'Inviter des membres de mes communautés',
+        inviteSelectPlaceholder: 'Choisir un membre à inviter…',
+        inviteButton: 'Envoyer l’invitation',
+        inviteSentToast: 'Invitation envoyée au membre sélectionné !',
+        pendingInviteTag: 'Invitation en attente',
+        noEligibleCandidates: 'Tous les membres disponibles de cette communauté sont déjà invités ou dans l’équipe.',
+        contributeTitle: 'Contribuer à l’objectif collectif',
+        contributeSubtitle: 'Chaque contribution enregistre une preuve horodatée et un code de vérification unique.',
+        proofTypeLabel: 'Type de contribution vérifiable',
+        proofTypes: {
+          milestone_log: 'Jalon réalisé',
+          creative_note: 'Note créative / extrait',
+          community_post: 'Rendu communautaire',
+        },
+        proofSummaryLabel: 'Description vérifiable de ta contribution',
+        proofSummaryPlaceholder: 'Ex. Piste basse enregistrée à 92 BPM + export validé avec l’équipe…',
+        stepsDeltaLabel: 'Avancement apporté',
+        submitContribution: 'Enregistrer ma contribution',
+        contributionAddedToast: 'Contribution vérifiée ajoutée à l’objectif collectif !',
+        verifiedLogTitle: 'Journal des contributions vérifiées',
+        verifiedLogEmpty: 'Aucune contribution vérifiée pour le moment — sois le premier membre à lancer la mission.',
+        verificationCodePrefix: 'Code vérif.',
+        validateTeamBtn: 'Valider la mission & distribuer les XP',
+        rewardsDistributedToast: 'Mission collective validée ! Récompenses XP distribuées une seule fois aux contributeurs.',
+        rewardsAlreadyLocked: 'Récompenses déjà distribuées une seule fois à tous les contributeurs vérifiés.',
+        objectiveIncompleteLock: 'Atteins 100% de l’objectif collectif avant de valider la mission.',
+        noVerifiedContributorsLock: 'Au moins un membre doit enregistrer une contribution vérifiable.',
+        discussionTitle: 'Espace de discussion de la mission',
+        discussionSubtitle: 'Coordonnez vos étapes et partagez vos retours en direct avec l’équipe.',
+        discussionEmpty: 'Aucun message dans l’espace d’équipe. Lance la coordination ci-dessous !',
+        discussionPlaceholder: 'Écrire un message à l’équipe…',
+        sendMessageBtn: 'Envoyer',
+        joinToParticipateHint: 'Rejoins cette équipe collective pour contribuer, inviter des membres et discuter.',
+      },
     },
     vibe: {
       title: 'VIBE',
@@ -993,6 +1209,16 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       showThreadReplies: 'Voir les réponses',
       hideThreadReplies: 'Masquer les réponses',
       moderationMenuAria: 'Contrôles de modération',
+      discussionCategoriesLabel: 'Catégories',
+      allDiscussionCategories: 'Toutes',
+      debateFilterAll: 'Tous les débats',
+      debateFilterTrending: 'Tendances',
+      debateFilterRecent: 'Récents',
+      debateFilterMostCommented: 'Les plus commentés',
+      debateFilterDailyQuestion: 'Questions du jour',
+      dailyQuestionBadge: 'Question du jour',
+      emptyFilteredDiscussions: 'Aucun débat trouvé pour cette catégorie ou ce filtre.',
+      resetDiscussionFilters: 'Réinitialiser les filtres',
     },
     discover: {
       title: 'Explorer',
@@ -1301,10 +1527,30 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       pollCreatorAttribution: 'Publié par',
       pollAntiAbuseHint: 'Protection active : sans liens externes, max 3 sondages / 10 min.',
       questTitleLabel: 'Titre de la quête',
-      questDescLabel: 'Objectif & instructions',
+      questDescLabel: 'Résumé de la quête',
+      questDetailedDescLabel: 'Description détaillée (page de détails)',
+      questDetailedDescPlaceholder: 'Explique le contexte, le déroulé étape par étape et ce que la mission apporte...',
       questScopeLabel: 'Portée',
       questDifficultyLabel: 'Difficulté',
+      questCategoryLabel: 'Catégorie',
+      questDurationLabel: 'Durée',
+      questObjectiveLabel: 'Objectif mesurable',
+      questObjectivePlaceholder: 'Ex : 3 croquis réalisés ou 2 photos urbaines',
+      questTargetStepsLabel: 'Nombre d’étapes',
+      questConditionsLabel: 'Conditions de réussite (1 par ligne)',
+      questConditionsPlaceholder: 'Rejoindre la quête\nRéaliser les étapes demandées\nPartager un bilan positif',
       defaultQuestCategory: 'Communauté',
+      questModeLabel: 'Format de mission',
+      questModeSolo: 'Quête Solo',
+      questModeCollective: 'Quête Collective',
+      collectiveCadenceLabel: 'Rythme collectif',
+      collectiveCommunityLabel: 'Communauté associée',
+      collectiveTeamNameLabel: 'Nom de l’équipe',
+      collectiveTeamNamePlaceholder: 'Ex. Studio Horizon ou Collectif Synthé',
+      collectiveInvitesLabel: 'Inviter des membres de la communauté',
+      collectiveNoMembersHint: 'Aucun autre membre disponible dans cette communauté pour le moment.',
+      collectiveCreateHint: 'Les membres invités recevront une invitation directe dans SIDEQUEST et pourront contribuer ensemble.',
+      discussionCategoryLabel: 'Catégorie du débat',
       discussionTitleLabel: 'Sujet de discussion',
       discussionPromptLabel: 'Question ouverte',
       sensitivityLabel: 'Audience',
@@ -1329,6 +1575,14 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       minLength: 'Écris au moins 8 caractères pour publier.',
       selectCommunity: 'Sélectionne une communauté.',
       questTitleShort: 'Le titre de la quête doit contenir au moins 5 caractères.',
+      questObjectiveRequired: 'Décris un objectif mesurable (au moins 3 caractères).',
+      questCategoryRequired: 'Choisis une catégorie pour la quête.',
+      questConditionsRequired: 'Ajoute au moins une condition pour réussir la mission.',
+      collectiveTeamNameRequired: 'Indique un nom d’équipe (au moins 3 caractères).',
+      collectiveCommunityRequired: 'Sélectionne une communauté associée.',
+      contributionSummaryShort: 'Décris ta contribution vérifiable (au moins 8 caractères).',
+      contributionInvalidType: 'Type de contribution invalide.',
+      missionMessageShort: 'Écris un message d’au moins 2 caractères.',
       reportSuccess: 'Signalement transmis à l’équipe de modération.',
       unsafeContactInfo:
         'Pour protéger la communauté (15-17 ans inclus), les e-mails, numéros de téléphone et liens externes sont bloqués.',
@@ -1588,19 +1842,47 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       scopesAriaLabel: 'Quest scopes',
       filters: {
         all: 'All',
+        collective: 'Collective',
         daily: 'Daily',
         weekly: 'Weekly',
         global: 'Global',
         friend: 'Friends',
+        event: 'Events',
       },
       difficulty: {
         easy: 'Easy',
         medium: 'Medium',
         hard: 'Hard',
+        extreme: 'Extreme',
+      },
+      statuses: {
+        available: 'Available',
+        in_progress: 'In progress',
+        completed: 'Completed',
+        expired: 'Expired',
       },
       joinQuest: 'Join quest',
+      advanceStep: '+1 step',
       completeQuest: 'Complete quest',
       completed: 'Completed',
+      expiredAction: 'Expired',
+      alreadyCompletedHint: 'Quest already completed (XP reward is granted only once).',
+      expiredHint: 'This mission has expired and can no longer be validated.',
+      objectiveIncompleteHint: 'Complete all objective steps before validating this quest.',
+      openDetails: 'View details',
+      backToQuests: 'Back to quests',
+      detailsTitle: 'Mission details',
+      detailedBriefLabel: 'Detailed mission brief',
+      categoryLabel: 'Category',
+      difficultyLabel: 'Difficulty',
+      durationLabel: 'Duration',
+      rewardLabel: 'XP Reward',
+      objectiveLabel: 'Measurable objective',
+      progressLabel: 'Progress',
+      statusLabel: 'Status',
+      conditionsTitle: 'Conditions required to succeed',
+      conditionsSubtitle: 'Satisfy every requirement below to unlock your XP reward.',
+      stepsUnit: 'steps',
       participants: 'participants',
       xpProgress: 'XP Progression',
       level: 'Level',
@@ -1624,6 +1906,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       rankTitleLabel: 'SYNTH CREATOR',
       smallChallengeLabel: 'Quick challenge',
       grandChallengeLabel: 'Grand challenge',
+      extremeChallengeLabel: 'Extreme challenge',
       nextRankLabel: 'Next rank:',
       xpMissingSuffix: 'XP left',
       maxRankLabel: 'Maximum rank reached · Certified status active',
@@ -1632,7 +1915,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       vibeurBadgeAria: 'VIBEUR Certified (10,000+ XP)',
       viewAllRanks: 'View all ranks (Bronze 1 → VIBEUR)',
       ranksDrawerTitle: 'Official 13-Rank Ladder',
-      ranksDrawerSubtitle: 'Complete quick challenges (+5 XP) and grand challenges (+25 XP) to unlock VIBEUR certification at 10,000 XP.',
+      ranksDrawerSubtitle: 'Complete Easy (+5 XP), Medium/Hard (+25 XP), and Extreme (+50 XP) quests to unlock VIBEUR certification at 10,000 XP.',
       currentRankTag: 'Current rank',
       reachedRankTag: 'Reached',
       xpThresholdPlus: '10,000+ XP',
@@ -1640,6 +1923,66 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       celebrationSubtitle: 'You crossed 10,000 XP on SIDEQUEST and unlocked the highest community rank.',
       celebrationBadgeNotice: 'Your glowing VIBEUR Certified checkmark now shines next to your name across VIBE.',
       celebrationCta: 'Keep creating',
+      collective: {
+        badge: 'Collective quest',
+        cadences: {
+          daily: 'Collective · Daily',
+          weekly: 'Collective · Weekly',
+          event: 'Collective · Event',
+        },
+        invitesBannerTitle: 'Pending team invitations',
+        invitesBannerSubtitle: 'Members from your communities invited you to join a collective mission.',
+        invitedByLabel: 'Invited by',
+        acceptInvite: 'Join team',
+        declineInvite: 'Decline',
+        inviteAcceptedToast: 'You joined the collective team!',
+        inviteDeclinedToast: 'Invitation declined.',
+        joinTeam: 'Join team',
+        teamJoinedToast: 'Welcome to the team! You can now log contributions.',
+        teamFullError: 'This team has reached its member limit.',
+        collectiveProgressLabel: 'Collective progress',
+        teamNameLabel: 'Team',
+        participantsTitle: 'Team participants',
+        captainRole: 'Captain',
+        memberRole: 'Member',
+        eligibleBadge: 'XP Eligible',
+        needsContributionBadge: '1+ contribution needed',
+        rewardedBadge: 'XP Distributed',
+        contributionsCountSuffix: 'contrib.',
+        inviteSectionTitle: 'Invite members from your communities',
+        inviteSelectPlaceholder: 'Pick a member to invite…',
+        inviteButton: 'Send invite',
+        inviteSentToast: 'Invitation sent to the selected member!',
+        pendingInviteTag: 'Pending invite',
+        noEligibleCandidates: 'Every available member from this community is already invited or on the team.',
+        contributeTitle: 'Contribute to the collective objective',
+        contributeSubtitle: 'Each contribution logs a timestamped proof and a unique verification tag.',
+        proofTypeLabel: 'Verifiable contribution type',
+        proofTypes: {
+          milestone_log: 'Milestone logged',
+          creative_note: 'Creative note / draft',
+          community_post: 'Community deliverable',
+        },
+        proofSummaryLabel: 'Verifiable description of your contribution',
+        proofSummaryPlaceholder: 'e.g. Recorded bass loop at 92 BPM and synced export with the squad…',
+        stepsDeltaLabel: 'Steps contributed',
+        submitContribution: 'Submit verified contribution',
+        contributionAddedToast: 'Verified contribution added to the collective goal!',
+        verifiedLogTitle: 'Verified contributions ledger',
+        verifiedLogEmpty: 'No verified contributions yet — be the first teammate to kick off the mission.',
+        verificationCodePrefix: 'Verify tag',
+        validateTeamBtn: 'Validate mission & distribute XP',
+        rewardsDistributedToast: 'Collective mission validated! XP rewards distributed once to verified contributors.',
+        rewardsAlreadyLocked: 'Rewards already distributed once to all verified contributors.',
+        objectiveIncompleteLock: 'Reach 100% of the collective goal before validating.',
+        noVerifiedContributorsLock: 'At least one teammate must submit a verified contribution.',
+        discussionTitle: 'Mission discussion space',
+        discussionSubtitle: 'Coordinate milestones and share live feedback with your team.',
+        discussionEmpty: 'No team messages yet. Start coordinating below!',
+        discussionPlaceholder: 'Write a message to your team…',
+        sendMessageBtn: 'Send',
+        joinToParticipateHint: 'Join this collective team to contribute, invite members, and chat.',
+      },
     },
     vibe: {
       title: 'VIBE',
@@ -1772,6 +2115,16 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       showThreadReplies: 'Show replies',
       hideThreadReplies: 'Hide replies',
       moderationMenuAria: 'Moderation controls',
+      discussionCategoriesLabel: 'Categories',
+      allDiscussionCategories: 'All',
+      debateFilterAll: 'All debates',
+      debateFilterTrending: 'Trending',
+      debateFilterRecent: 'Recent',
+      debateFilterMostCommented: 'Most commented',
+      debateFilterDailyQuestion: 'Questions of the day',
+      dailyQuestionBadge: 'Question of the day',
+      emptyFilteredDiscussions: 'No debates match this category or filter yet.',
+      resetDiscussionFilters: 'Reset filters',
     },
     discover: {
       title: 'Explore',
@@ -2080,10 +2433,30 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       pollCreatorAttribution: 'Published by',
       pollAntiAbuseHint: 'Safety active: no external links, max 3 polls / 10 min.',
       questTitleLabel: 'Quest title',
-      questDescLabel: 'Goal & instructions',
+      questDescLabel: 'Quest summary',
+      questDetailedDescLabel: 'Detailed description (details page)',
+      questDetailedDescPlaceholder: 'Explain the context, step-by-step flow, and expected creative outcome...',
       questScopeLabel: 'Scope',
       questDifficultyLabel: 'Difficulty',
+      questCategoryLabel: 'Category',
+      questDurationLabel: 'Duration',
+      questObjectiveLabel: 'Measurable objective',
+      questObjectivePlaceholder: 'e.g. 3 sketches completed or 2 urban photos',
+      questTargetStepsLabel: 'Target steps',
+      questConditionsLabel: 'Success conditions (1 per line)',
+      questConditionsPlaceholder: 'Join the quest\nComplete the required steps\nShare a positive reflection',
       defaultQuestCategory: 'Community',
+      questModeLabel: 'Mission format',
+      questModeSolo: 'Solo Quest',
+      questModeCollective: 'Collective Quest',
+      collectiveCadenceLabel: 'Collective cadence',
+      collectiveCommunityLabel: 'Community',
+      collectiveTeamNameLabel: 'Team name',
+      collectiveTeamNamePlaceholder: 'e.g. Horizon Studio or Synth Collective',
+      collectiveInvitesLabel: 'Invite community members',
+      collectiveNoMembersHint: 'No other members available in this community right now.',
+      collectiveCreateHint: 'Invited members receive a direct SIDEQUEST invitation and can contribute together.',
+      discussionCategoryLabel: 'Debate category',
       discussionTitleLabel: 'Discussion topic',
       discussionPromptLabel: 'Opening prompt',
       sensitivityLabel: 'Audience',
@@ -2108,6 +2481,14 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       minLength: 'Please write at least 8 characters.',
       selectCommunity: 'Please select a community.',
       questTitleShort: 'Quest title must be at least 5 characters.',
+      questObjectiveRequired: 'Describe a measurable objective (at least 3 characters).',
+      questCategoryRequired: 'Please select a quest category.',
+      questConditionsRequired: 'Add at least one condition required to succeed.',
+      collectiveTeamNameRequired: 'Enter a team name (at least 3 characters).',
+      collectiveCommunityRequired: 'Please select a community.',
+      contributionSummaryShort: 'Describe your verifiable contribution (at least 8 characters).',
+      contributionInvalidType: 'Invalid contribution type.',
+      missionMessageShort: 'Write a message of at least 2 characters.',
       reportSuccess: 'Report submitted to the moderation queue.',
       unsafeContactInfo:
         'To protect all members (including ages 15-17), emails, phone numbers, and external links are blocked.',

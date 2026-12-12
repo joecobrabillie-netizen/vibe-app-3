@@ -1,6 +1,7 @@
 import { DEMO_SEED_STATE } from '../data/demoSeed';
 import {
   addCommentState,
+  advanceQuestStepState,
   completeQuestState,
   createDiscussionState,
   createPostState,
@@ -27,9 +28,11 @@ import type { ProfileCustomizationDraft } from '../logic/profileCustomization';
 import { clampSafetySettingsForAge, type UserSafetySettings } from '../logic/safetyPolicy';
 import type { PollsSnapshotResponse } from '../logic/unfilteredPolls';
 import type { ServerNotificationPayload } from '../logic/unfilteredDiscussions';
+import type { SidequestsSnapshotResponse } from '../logic/sidequests';
 import { getAgeGroup, makeId } from '../logic/vibeRules';
 import {
   DirectMessageAttachment,
+  DiscussionCategory,
   Poll,
   PostAttachments,
   Profile,
@@ -71,6 +74,7 @@ export type Action =
   | { type: 'RESET_DEMO' }
   | { type: 'GRANT_DEMO_XP'; amount: number }
   | { type: 'JOIN_QUEST'; questId: string }
+  | { type: 'ADVANCE_QUEST_STEP'; questId: string; delta?: number }
   | { type: 'COMPLETE_QUEST'; questId: string; timestamp?: number }
   | {
       type: 'CREATE_QUEST';
@@ -78,9 +82,15 @@ export type Action =
         id?: string;
         title: string;
         description: string;
+        detailedDescription?: string;
         scope: QuestScope;
         difficulty: QuestDifficulty;
         category: string;
+        durationLabel?: { fr: string; en: string };
+        expiresAt?: string;
+        objectiveLabel?: string;
+        targetSteps?: number;
+        conditions?: string[];
       };
     }
   | { type: 'TOGGLE_COMMUNITY'; communityId: string }
@@ -114,6 +124,7 @@ export type Action =
       id?: string;
       title: string;
       prompt: string;
+      category?: DiscussionCategory;
       sensitivity: SensitivityLevel;
       timestamp?: number;
     }
@@ -181,6 +192,11 @@ export type Action =
   | {
       type: 'HYDRATE_DB_NOTIFICATIONS';
       notifications: ServerNotificationPayload[];
+    }
+  | {
+      type: 'HYDRATE_SIDEQUESTS';
+      profileId: string;
+      snapshot: SidequestsSnapshotResponse;
     };
 
 export type VibeAction = Action;
@@ -346,6 +362,9 @@ export function vibeReducer(state: VibeDemoState, action: Action): VibeDemoState
     case 'JOIN_QUEST':
       return joinQuestState(state, action.questId);
 
+    case 'ADVANCE_QUEST_STEP':
+      return advanceQuestStepState(state, action.questId, action.delta);
+
     case 'COMPLETE_QUEST':
       return completeQuestState(state, action.questId, action.timestamp);
 
@@ -415,7 +434,8 @@ export function vibeReducer(state: VibeDemoState, action: Action): VibeDemoState
         action.prompt,
         action.sensitivity,
         action.timestamp,
-        action.id
+        action.id,
+        action.category
       );
 
     case 'TOGGLE_INTEREST':
@@ -656,7 +676,10 @@ export function vibeReducer(state: VibeDemoState, action: Action): VibeDemoState
     }
 
     case 'HYDRATE_DB_NOTIFICATIONS': {
-      const nonDbNotifs = state.notifications.filter((n) => !n.id.startsWith('unotif_'));
+      const dbIds = new Set(action.notifications.map((n) => n.id));
+      const nonDbNotifs = state.notifications.filter(
+        (n) => !n.id.startsWith('unotif_') && !dbIds.has(n.id)
+      );
       const dbNotifs = action.notifications.map((n) => ({
         id: n.id,
         message: n.message,
@@ -669,6 +692,48 @@ export function vibeReducer(state: VibeDemoState, action: Action): VibeDemoState
       return {
         ...state,
         notifications: merged,
+      };
+    }
+
+    case 'HYDRATE_SIDEQUESTS': {
+      const { profileId, snapshot } = action;
+      const existingById = new Map(state.quests.map((q) => [q.id, q]));
+      const serverIds = new Set(snapshot.quests.map((q) => q.id));
+
+      const hydratedQuests = snapshot.quests.map((sq) => {
+        const prev = existingById.get(sq.id);
+        return {
+          ...sq,
+          isArchived: prev?.isArchived ?? sq.isArchived,
+        };
+      });
+      const extraLocalQuests = state.quests.filter((q) => !serverIds.has(q.id));
+
+      const prevStatusMap = state.questProgress[profileId] ?? {};
+      const nextStatusMap: Record<string, 'open' | 'joined' | 'completed' | 'expired'> = {
+        ...prevStatusMap,
+      };
+      const prevStepsMap = state.questStepProgress?.[profileId] ?? {};
+      const nextStepsMap: Record<string, number> = {
+        ...prevStepsMap,
+      };
+
+      for (const [questId, prog] of Object.entries(snapshot.progressByQuestId)) {
+        nextStatusMap[questId] = prog.status === 'completed' ? 'completed' : 'joined';
+        nextStepsMap[questId] = prog.currentStep;
+      }
+
+      return {
+        ...state,
+        quests: [...hydratedQuests, ...extraLocalQuests],
+        questProgress: {
+          ...state.questProgress,
+          [profileId]: nextStatusMap,
+        },
+        questStepProgress: {
+          ...(state.questStepProgress ?? {}),
+          [profileId]: nextStepsMap,
+        },
       };
     }
   }

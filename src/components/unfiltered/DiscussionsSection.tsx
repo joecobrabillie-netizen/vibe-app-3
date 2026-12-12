@@ -1,11 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { ChevronDown, Plus, ShieldCheck } from 'lucide-react';
+import {
+  ChevronDown,
+  Clock,
+  Flame,
+  Layers,
+  MessageSquare,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
 import { useVibe } from '../../context/VibeContext';
 import {
+  DISCUSSION_CATEGORIES,
   DISCUSSIONS_PAGE_SIZE,
   validateDiscussionCommentInput,
-  type DiscussionSortMode,
+  type DiscussionCategoryFilter,
+  type DiscussionFilterMode,
   type DiscussionValidationErrorKey,
   type ServerDiscussionCommentPayload,
   type ServerDiscussionPayload,
@@ -22,6 +34,25 @@ import {
 import type { ReactionKind } from '../../types/vibe';
 import { STAGGER_CONTAINER, STAGGER_ITEM } from '../ui/MotionPrimitives';
 import { DiscussionCard } from './DiscussionCard';
+
+const EMPTY_CATEGORY_COUNTS: Record<DiscussionCategoryFilter, number> = {
+  all: 0,
+  gaming: 0,
+  music: 0,
+  tech: 0,
+  creation: 0,
+  society: 0,
+  lifestyle: 0,
+  general: 0,
+};
+
+const EMPTY_FILTER_COUNTS: Record<DiscussionFilterMode, number> = {
+  all: 0,
+  trending: 0,
+  recent: 0,
+  most_commented: 0,
+  daily_question: 0,
+};
 
 export function DiscussionsSection() {
   const {
@@ -40,11 +71,16 @@ export function DiscussionsSection() {
     showToast,
   } = useVibe();
 
-  const [sortMode, setSortMode] = useState<DiscussionSortMode>('recent');
+  const [categoryFilter, setCategoryFilter] = useState<DiscussionCategoryFilter>('all');
+  const [debateFilter, setDebateFilter] = useState<DiscussionFilterMode>('all');
   const [items, setItems] = useState<ServerDiscussionPayload[]>([]);
   const [commentsByDiscussion, setCommentsByDiscussion] = useState<
     Record<string, ServerDiscussionCommentPayload[]>
   >({});
+  const [categoryCounts, setCategoryCounts] =
+    useState<Record<DiscussionCategoryFilter, number>>(EMPTY_CATEGORY_COUNTS);
+  const [filterCounts, setFilterCounts] =
+    useState<Record<DiscussionFilterMode, number>>(EMPTY_FILTER_COUNTS);
   const [totalCount, setTotalCount] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -91,7 +127,8 @@ export function DiscussionsSection() {
           firebaseUser: activeFirebaseUser,
           profileId: activeProfileId,
           isGuest,
-          sort: sortMode,
+          category: categoryFilter,
+          filter: debateFilter,
           offset,
           limit,
         });
@@ -108,6 +145,8 @@ export function DiscussionsSection() {
           setCommentsByDiscussion(page.commentsByDiscussion);
         }
 
+        if (page.categoryCounts) setCategoryCounts(page.categoryCounts);
+        if (page.filterCounts) setFilterCounts(page.filterCounts);
         setTotalCount(page.totalCount);
         setHasMore(page.hasMore);
         if (!isGuest) {
@@ -118,7 +157,14 @@ export function DiscussionsSection() {
         setLoadingMore(false);
       }
     },
-    [activeFirebaseUser, activeProfileId, hydrateDbNotifications, isGuest, sortMode]
+    [
+      activeFirebaseUser,
+      activeProfileId,
+      categoryFilter,
+      debateFilter,
+      hydrateDbNotifications,
+      isGuest,
+    ]
   );
 
   const refreshLoadedSlice = useCallback(async () => {
@@ -130,7 +176,14 @@ export function DiscussionsSection() {
     loadedCountRef.current = 0;
     void loadDiscussions({ append: false, limitOverride: DISCUSSIONS_PAGE_SIZE });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeProfileId, activeFirebaseUser?.uid, isGuest, sortMode, discussionsRefreshKey]);
+  }, [
+    activeProfileId,
+    activeFirebaseUser?.uid,
+    isGuest,
+    categoryFilter,
+    debateFilter,
+    discussionsRefreshKey,
+  ]);
 
   const handleAddComment = useCallback(
     async (
@@ -158,7 +211,9 @@ export function DiscussionsSection() {
       if (!res.ok) {
         return {
           ok: false,
-          errorMessage: res.errorKey ? mapValidationError(res.errorKey) : res.error || t.validation.requiredText,
+          errorMessage: res.errorKey
+            ? mapValidationError(res.errorKey)
+            : res.error || t.validation.requiredText,
         };
       }
 
@@ -198,7 +253,9 @@ export function DiscussionsSection() {
       if (!res.ok) {
         return {
           ok: false,
-          errorMessage: res.errorKey ? mapValidationError(res.errorKey) : res.error || t.validation.requiredText,
+          errorMessage: res.errorKey
+            ? mapValidationError(res.errorKey)
+            : res.error || t.validation.requiredText,
         };
       }
 
@@ -342,13 +399,54 @@ export function DiscussionsSection() {
     [blockUser, isGuest, showToast, t.unfiltered.blockedToast, t.unfiltered.signInToInteract]
   );
 
-  const sortOptions: ReadonlyArray<{ id: DiscussionSortMode; label: string }> = [
-    { id: 'recent', label: t.unfiltered.sortRecent },
-    { id: 'popular', label: t.unfiltered.sortPopular },
-    { id: 'active', label: t.unfiltered.sortActive },
+  const filterOptions: ReadonlyArray<{
+    id: DiscussionFilterMode;
+    label: string;
+    Icon: typeof Layers;
+    activeClass: string;
+    showCount?: boolean;
+  }> = [
+    {
+      id: 'all',
+      label: t.unfiltered.debateFilterAll,
+      Icon: Layers,
+      activeClass:
+        'bg-[#DCD0FF] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F] dark:bg-[#6E44FF] dark:text-white dark:border-white/30',
+      showCount: true,
+    },
+    {
+      id: 'trending',
+      label: t.unfiltered.debateFilterTrending,
+      Icon: Flame,
+      activeClass:
+        'bg-[#FFE8DA] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F] dark:bg-[#42251A] dark:text-[#FFD6BF] dark:border-[#FF7A59]/50',
+    },
+    {
+      id: 'recent',
+      label: t.unfiltered.debateFilterRecent,
+      Icon: Clock,
+      activeClass:
+        'bg-[#DDF7EF] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F] dark:bg-[#143832] dark:text-[#B9F7E4] dark:border-[#57E6B1]/50',
+    },
+    {
+      id: 'most_commented',
+      label: t.unfiltered.debateFilterMostCommented,
+      Icon: MessageSquare,
+      activeClass:
+        'bg-[#D6EEFF] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F] dark:bg-[#1D3549] dark:text-[#CBEAFF] dark:border-[#6EC1FF]/50',
+    },
+    {
+      id: 'daily_question',
+      label: t.unfiltered.debateFilterDailyQuestion,
+      Icon: Sparkles,
+      activeClass:
+        'bg-[#FFD659] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F] dark:bg-[#FFD659] dark:text-[#14141F] dark:border-[#14141F]',
+      showCount: true,
+    },
   ];
 
   const remainingCount = Math.max(0, totalCount - items.length);
+  const hasActiveFilter = categoryFilter !== 'all' || debateFilter !== 'all';
 
   return (
     <section className="space-y-4" aria-labelledby="unfiltered-discussions-heading">
@@ -363,41 +461,107 @@ export function DiscussionsSection() {
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Sorting bar */}
+        <button
+          type="button"
+          onClick={() => openCreateFor('discussion')}
+          className="vibe-btn-brutal min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#57E6B1] hover:bg-[#3FD89F] text-[#14141F] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap touch-manipulation"
+        >
+          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>{t.unfiltered.newOpenDiscussion}</span>
+        </button>
+      </div>
+
+      {/* Category & Debate Filters Panel */}
+      <div className="vibe-card rounded-2xl p-3.5 sm:p-4 space-y-3">
+        {/* Category Filters */}
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            {t.unfiltered.discussionCategoriesLabel}
+          </p>
           <div
             role="group"
-            aria-label={t.unfiltered.sortAriaLabel}
-            className="inline-flex flex-wrap items-center gap-1.5"
+            data-testid="unfiltered-category-filters"
+            aria-label={t.unfiltered.categoryFilterAriaLabel}
+            className="flex flex-wrap items-center gap-1.5"
           >
-            {sortOptions.map((opt) => {
-              const active = sortMode === opt.id;
+            <button
+              type="button"
+              data-category-filter="all"
+              aria-pressed={categoryFilter === 'all'}
+              onClick={() => setCategoryFilter('all')}
+              className={`min-h-[38px] px-3 py-1.5 rounded-xl border-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[color,background-color,border-color,box-shadow] duration-150 touch-manipulation ${
+                categoryFilter === 'all'
+                  ? 'bg-[#FFD659] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F]'
+                  : 'bg-[#FAF6F0] text-slate-700 border-[#14141F]/25 hover:border-[#14141F] dark:bg-[#17152B] dark:text-slate-200 dark:border-white/20 dark:hover:border-white/40'
+              }`}
+            >
+              <span>{t.unfiltered.allDiscussionCategories}</span>
+              <span className="font-mono text-[11px] opacity-75">
+                ({categoryCounts.all})
+              </span>
+            </button>
+
+            {DISCUSSION_CATEGORIES.map((cat) => {
+              const active = categoryFilter === cat.id;
               return (
                 <button
-                  key={opt.id}
+                  key={cat.id}
                   type="button"
+                  data-category-filter={cat.id}
                   aria-pressed={active}
-                  onClick={() => setSortMode(opt.id)}
-                  className={`min-h-[40px] px-3 py-1.5 rounded-xl border-2 text-xs font-bold cursor-pointer transition-[color,background-color,border-color,box-shadow] duration-150 touch-manipulation ${
+                  onClick={() => setCategoryFilter(cat.id)}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl border-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[color,background-color,border-color,box-shadow] duration-150 touch-manipulation ${
                     active
-                      ? 'bg-[#DCD0FF] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F] dark:bg-[#6E44FF] dark:text-white dark:border-white/30'
-                      : 'bg-white text-slate-700 border-[#14141F] hover:bg-[#FAF6F0] dark:bg-[#1D1B2E] dark:text-slate-200 dark:border-white/20 dark:hover:bg-[#25223C]'
+                      ? cat.chipActiveClass
+                      : 'bg-[#FAF6F0] text-slate-700 border-[#14141F]/25 hover:border-[#14141F] dark:bg-[#17152B] dark:text-slate-200 dark:border-white/20 dark:hover:border-white/40'
                   }`}
                 >
-                  {opt.label}
+                  <span>{cat.label[locale]}</span>
+                  <span className="font-mono text-[11px] opacity-75">
+                    ({categoryCounts[cat.id] ?? 0})
+                  </span>
                 </button>
               );
             })}
           </div>
+        </div>
 
-          <button
-            type="button"
-            onClick={() => openCreateFor('discussion')}
-            className="vibe-btn-brutal min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#57E6B1] hover:bg-[#3FD89F] text-[#14141F] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap touch-manipulation"
+        <div className="border-t border-[#14141F]/10 dark:border-white/10 pt-2.5 space-y-1.5">
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            {t.unfiltered.sortAriaLabel}
+          </p>
+          <div
+            role="group"
+            data-testid="unfiltered-debate-filters"
+            aria-label={t.unfiltered.sortAriaLabel}
+            className="flex flex-wrap items-center gap-1.5"
           >
-            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{t.unfiltered.newOpenDiscussion}</span>
-          </button>
+            {filterOptions.map(({ id, label, Icon, activeClass, showCount }) => {
+              const active = debateFilter === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-debate-filter={id}
+                  aria-pressed={active}
+                  onClick={() => setDebateFilter(id)}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl border-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[color,background-color,border-color,box-shadow] duration-150 touch-manipulation ${
+                    active
+                      ? activeClass
+                      : 'bg-white text-slate-700 border-[#14141F]/30 hover:border-[#14141F] hover:bg-[#FAF6F0] dark:bg-[#17152B] dark:text-slate-200 dark:border-white/20 dark:hover:bg-[#25223C]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{label}</span>
+                  {showCount && (
+                    <span className="font-mono text-[11px] opacity-75">
+                      ({filterCounts[id] ?? 0})
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -408,10 +572,25 @@ export function DiscussionsSection() {
           </p>
         </div>
       ) : items.length === 0 ? (
-        <motion.div variants={STAGGER_ITEM} className="vibe-card rounded-2xl p-8 text-center">
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            {t.unfiltered.emptyDiscussions}
+        <motion.div variants={STAGGER_ITEM} className="vibe-card rounded-2xl p-8 text-center space-y-3">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            {hasActiveFilter
+              ? t.unfiltered.emptyFilteredDiscussions
+              : t.unfiltered.emptyDiscussions}
           </p>
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryFilter('all');
+                setDebateFilter('all');
+              }}
+              className="vibe-btn-brutal min-h-[40px] px-4 py-2 rounded-xl bg-[#FFD659] hover:bg-[#FCCB3B] text-[#14141F] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t.unfiltered.resetDiscussionFilters}</span>
+            </button>
+          )}
         </motion.div>
       ) : (
         <motion.div variants={STAGGER_CONTAINER} className="space-y-4">

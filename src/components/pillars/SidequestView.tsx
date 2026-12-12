@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  AlertCircle,
   Award,
+  CalendarClock,
   CheckCircle2,
   ChevronRight,
   Flame,
   Layers,
   Medal,
   Plus,
+  Target,
   Users,
   X,
   Zap,
@@ -15,13 +18,21 @@ import {
 import { useVibe } from '../../context/VibeContext';
 import { useCanHover } from '../../hooks/useCanHover';
 import {
+  COLLECTIVE_CADENCE_META,
+  computeCollectiveProgress,
+} from '../../logic/collectiveQuests';
+import {
+  normalizeQuestDetails,
+  resolveEffectiveQuestStatus,
+} from '../../logic/sidequests';
+import {
   evaluateUnlockedAchievements,
   getRankFromXP,
-  GRAND_QUEST_XP,
   VIBEUR_CERTIFICATION_XP,
 } from '../../logic/vibeRules';
 import { QuestScope } from '../../types/vibe';
 import { RanksDrawerModal } from '../modals/RanksDrawerModal';
+import { QuestDetailsView } from '../sidequest/QuestDetailsView';
 import { SafeImage } from '../ui/SafeImage';
 import { getTierColors, RankTierInsignia, VibeurBadge } from '../ui/VibeurBadge';
 import {
@@ -47,37 +58,94 @@ interface FloatingXpBurst {
 export function SidequestView() {
   const {
     currentUser,
+    firebaseUser,
+    isCloudConnected,
+    authStatus,
     state: { quests, achievements },
     userQuestProgress,
+    userQuestSteps,
+    collectiveTeamsByQuestId,
+    myPendingInvites,
     userPostsCount,
+    locale,
     t,
     localize,
     joinQuest,
+    advanceQuestStep,
     completeQuest,
+    joinCollectiveTeam,
+    respondCollectiveInvite,
     openCreateFor,
   } = useVibe();
 
   const canHover = useCanHover();
-  const [scopeFilter, setScopeFilter] = useState<'all' | QuestScope>('all');
+  const [scopeFilter, setScopeFilter] = useState<'all' | 'collective' | QuestScope>('all');
+  const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
+  const effectiveViewerUid =
+    authStatus === 'guest'
+      ? null
+      : isCloudConnected && firebaseUser
+        ? firebaseUser.uid
+        : `demo:${currentUser.id}`;
+  const [selectedQuestId, setSelectedQuestId] = useState<string | null>(null);
   const [featuredOffset, setFeaturedOffset] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(522); // 08:42 live quest countdown
   const [ranksDrawerOpen, setRanksDrawerOpen] = useState(false);
   const [xpBurst, setXpBurst] = useState<FloatingXpBurst | null>(null);
   const burstTimerRef = useRef<number | null>(null);
 
+  const selectedQuest = useMemo(
+    () => (selectedQuestId ? quests.find((q) => q.id === selectedQuestId && !q.isArchived) ?? null : null),
+    [quests, selectedQuestId]
+  );
+
+  useEffect(() => {
+    if (selectedQuestId && typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [selectedQuestId]);
+
   const activeCandidates = useMemo(() => {
-    const active = quests.filter((q) => !q.isArchived);
-    const joined = active.filter((q) => userQuestProgress[q.id] === 'joined');
-    const open = active.filter(
-      (q) => !userQuestProgress[q.id] || userQuestProgress[q.id] === 'open'
+    const active = quests.filter((q) => {
+      if (q.isArchived) return false;
+      if (q.isCollective && collectiveTeamsByQuestId[q.id]?.rewardDistributed) {
+        return false;
+      }
+      return true;
+    });
+    const inProgress = active.filter(
+      (q) =>
+        resolveEffectiveQuestStatus({
+          userStatus: userQuestProgress[q.id],
+          expiresAt: q.expiresAt,
+        }) === 'in_progress'
     );
-    return [...joined, ...open];
-  }, [quests, userQuestProgress]);
+    const available = active.filter(
+      (q) =>
+        resolveEffectiveQuestStatus({
+          userStatus: userQuestProgress[q.id],
+          expiresAt: q.expiresAt,
+        }) === 'available'
+    );
+    return [...inProgress, ...available];
+  }, [quests, userQuestProgress, collectiveTeamsByQuestId]);
 
   const featuredQuest =
     activeCandidates.length > 0
       ? activeCandidates[featuredOffset % activeCandidates.length]
       : null;
+
+  const featuredDetails = useMemo(
+    () =>
+      featuredQuest
+        ? normalizeQuestDetails(featuredQuest, {
+            userStatus: userQuestProgress[featuredQuest.id],
+            currentStep: userQuestSteps[featuredQuest.id] ?? 0,
+            locale,
+          })
+        : null,
+    [featuredQuest, userQuestProgress, userQuestSteps, locale]
+  );
 
   useEffect(() => {
     if (!featuredQuest) return undefined;
@@ -109,7 +177,11 @@ export function SidequestView() {
   const visibleQuests = useMemo(() => {
     return quests
       .filter((q) => !q.isArchived)
-      .filter((q) => (scopeFilter === 'all' ? true : q.scope === scopeFilter));
+      .filter((q) => {
+        if (scopeFilter === 'all') return true;
+        if (scopeFilter === 'collective') return Boolean(q.isCollective);
+        return q.scope === scopeFilter;
+      });
   }, [quests, scopeFilter]);
 
   const completedCount = useMemo(
@@ -128,19 +200,50 @@ export function SidequestView() {
   const vibePoints = currentUser.xp * 5;
   const timerPercent = Math.min(99, Math.max(64, Math.round(((900 - secondsLeft) / 900) * 100) + 22));
 
-  const handleCompleteWithFeedback = (questId: string, xpAmount: number, sourceKey: string) => {
-    const status = userQuestProgress[questId] ?? 'open';
-    if (status === 'completed') return;
-    if (status === 'open') {
-      joinQuest(questId);
+  const handleCompleteWithFeedback = async (questId: string, xpAmount: number, sourceKey: string) => {
+    const quest = quests.find((q) => q.id === questId);
+    if (!quest) return;
+    const eff = resolveEffectiveQuestStatus({
+      userStatus: userQuestProgress[questId],
+      expiresAt: quest.expiresAt,
+    });
+    if (eff === 'completed' || eff === 'expired') return;
+    if (eff === 'available') {
+      const joined = await joinQuest(questId);
+      if (!joined.ok) return;
     }
-    completeQuest(questId);
-    triggerXpBurst(sourceKey, xpAmount);
+    const res = await completeQuest(questId);
+    if (res.ok) {
+      triggerXpBurst(sourceKey, xpAmount);
+    }
   };
 
-  const handleClaimFeatured = () => {
-    if (!featuredQuest) return;
-    handleCompleteWithFeedback(featuredQuest.id, featuredQuest.xpReward, 'featured');
+  const handleFeaturedPrimaryAction = async () => {
+    if (!featuredQuest || !featuredDetails) return;
+    if (featuredQuest.isCollective) {
+      setSelectedQuestId(featuredQuest.id);
+      return;
+    }
+    if (featuredDetails.effectiveStatus === 'available') {
+      await joinQuest(featuredQuest.id);
+      if (featuredDetails.progress.target === 1) {
+        const res = await completeQuest(featuredQuest.id);
+        if (res.ok) {
+          triggerXpBurst('featured', featuredQuest.xpReward);
+          setSecondsLeft(522);
+        }
+      }
+      return;
+    }
+    if (
+      featuredDetails.effectiveStatus === 'in_progress' &&
+      featuredDetails.progress.current < featuredDetails.progress.target &&
+      featuredDetails.progress.target > 1
+    ) {
+      await advanceQuestStep(featuredQuest.id, 1);
+      return;
+    }
+    await handleCompleteWithFeedback(featuredQuest.id, featuredQuest.xpReward, 'featured');
     setSecondsLeft(522);
   };
 
@@ -149,10 +252,22 @@ export function SidequestView() {
     setSecondsLeft(522);
   };
 
-  const filterTabs: { id: 'all' | QuestScope; label: string }[] = [
+  if (selectedQuest) {
+    return (
+      <QuestDetailsView
+        quest={selectedQuest}
+        onBack={() => setSelectedQuestId(null)}
+        onQuestCompleted={(qId, xp) => triggerXpBurst(qId, xp)}
+      />
+    );
+  }
+
+  const filterTabs: { id: 'all' | 'collective' | QuestScope; label: string }[] = [
     { id: 'all', label: t.sidequest.filters.all },
+    { id: 'collective', label: t.sidequest.filters.collective },
     { id: 'daily', label: t.sidequest.filters.daily },
     { id: 'weekly', label: t.sidequest.filters.weekly },
+    { id: 'event', label: t.sidequest.filters.event },
     { id: 'global', label: t.sidequest.filters.global },
     { id: 'friend', label: t.sidequest.filters.friend },
   ];
@@ -402,29 +517,29 @@ export function SidequestView() {
             )}
           </div>
 
-          {featuredQuest ? (
+          {featuredQuest && featuredDetails ? (
             <>
               <div className="relative flex items-start justify-between gap-3">
                 <div className="space-y-1.5 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border border-[#14141F] ${
-                        featuredQuest.xpReward >= GRAND_QUEST_XP
-                          ? 'bg-[#DCD0FF] text-[#14141F]'
-                          : 'bg-[#57E6B1] text-[#14141F]'
-                      }`}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border border-[#14141F] ${featuredDetails.difficultyMeta.pillClass}`}
                     >
-                      {featuredQuest.xpReward >= GRAND_QUEST_XP
-                        ? t.sidequest.grandChallengeLabel
-                        : t.sidequest.smallChallengeLabel}{' '}
-                      · +{featuredQuest.xpReward} XP
+                      {t.sidequest.difficulty[featuredDetails.difficulty]} · +{featuredQuest.xpReward} XP
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-300">
+                      {featuredDetails.category}
                     </span>
                   </div>
-                  <h2 className="font-display text-lg font-extrabold leading-snug">
-                    {localize(featuredQuest.title)}
-                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedQuestId(featuredQuest.id)}
+                    className="text-left font-display text-lg font-extrabold leading-snug hover:underline cursor-pointer"
+                  >
+                    {featuredDetails.title}
+                  </button>
                   <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
-                    {localize(featuredQuest.description)}
+                    {featuredDetails.description}
                   </p>
                 </div>
 
@@ -437,6 +552,9 @@ export function SidequestView() {
                 <div className="flex items-center justify-between text-xs font-semibold">
                   <span className="text-slate-600 dark:text-slate-300">
                     {t.sidequest.liveTimer}
+                    {featuredDetails.progress.target > 1
+                      ? ` · ${featuredDetails.progress.current}/${featuredDetails.progress.target}`
+                      : ''}
                   </span>
                   <span className="font-mono font-bold tabular-nums">{timerPercent}%</span>
                 </div>
@@ -449,10 +567,13 @@ export function SidequestView() {
               </div>
 
               <div className="relative pt-2 border-t border-black/10 dark:border-white/10 flex items-center justify-between gap-3">
-                <span className="text-xs font-extrabold tabular-nums text-[#9A6700] dark:text-[#FACC15]">
-                  +{featuredQuest.xpReward} XP · +{featuredQuest.xpReward * 5}{' '}
-                  {t.sidequest.vibePointsLabel}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedQuestId(featuredQuest.id)}
+                  className="text-xs font-extrabold tabular-nums text-[#5129D6] dark:text-[#7DD3FC] hover:underline cursor-pointer"
+                >
+                  +{featuredQuest.xpReward} XP · {t.sidequest.openDetails} →
+                </button>
 
                 <div className="relative">
                   <AnimatePresence>
@@ -474,10 +595,16 @@ export function SidequestView() {
                     type="button"
                     whileTap={{ scale: 0.96 }}
                     transition={SPRING_SNAPPY}
-                    onClick={handleClaimFeatured}
+                    onClick={() => void handleFeaturedPrimaryAction()}
                     className="min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#38BDF8] via-[#6E44FF] to-[#D946EF] text-white text-xs font-extrabold tracking-wide shadow-sm md:shadow-md hover:opacity-95 transition-[opacity,transform] duration-100 cursor-pointer whitespace-nowrap touch-manipulation active:scale-95"
                   >
-                    {t.sidequest.claim}
+                    {featuredQuest.isCollective
+                      ? t.sidequest.openDetails
+                      : featuredDetails.effectiveStatus === 'in_progress' &&
+                          featuredDetails.progress.target > 1 &&
+                          featuredDetails.progress.current < featuredDetails.progress.target
+                        ? `${t.sidequest.advanceStep} (${featuredDetails.progress.current}/${featuredDetails.progress.target})`
+                        : t.sidequest.claim}
                   </motion.button>
                 </div>
               </div>
@@ -498,6 +625,85 @@ export function SidequestView() {
           )}
         </section>
       </motion.div>
+
+      {/* Pending Collective Team Invitations Banner */}
+      {myPendingInvites.length > 0 && (
+        <motion.section
+          variants={STAGGER_ITEM}
+          className="vibe-card rounded-2xl p-4 sm:p-5 bg-[#FFF0A6]/65 dark:bg-[#2A2313] border-2 border-[#14141F] space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-0.5">
+              <h2 className="font-display text-sm sm:text-base font-extrabold flex items-center gap-2">
+                <Users className="w-4 h-4 text-[#6E44FF] dark:text-[#FDE68A]" aria-hidden="true" />
+                <span>{t.sidequest.collective.invitesBannerTitle}</span>
+              </h2>
+              <p className="text-xs text-slate-700 dark:text-slate-300">
+                {t.sidequest.collective.invitesBannerSubtitle}
+              </p>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full border-2 border-[#14141F] bg-white dark:bg-[#201D3A] font-mono text-xs font-extrabold tabular-nums">
+              {myPendingInvites.length}
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            {myPendingInvites.map((invite) => (
+              <div
+                key={invite.id}
+                className="rounded-xl border-2 border-[#14141F] bg-white dark:bg-[#19162E] p-3 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <p className="font-display text-sm font-extrabold truncate">
+                    {localize(invite.questTitle)}
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    {t.sidequest.collective.teamNameLabel}: <span className="font-bold">{invite.teamName}</span> ·{' '}
+                    {t.sidequest.collective.invitedByLabel}{' '}
+                    <span className="font-bold">{invite.inviterName}</span>
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busyInviteId !== null}
+                    onClick={async () => {
+                      setBusyInviteId(invite.id);
+                      try {
+                        await respondCollectiveInvite(invite.id, 'decline');
+                      } finally {
+                        setBusyInviteId(null);
+                      }
+                    }}
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl border-2 border-[#14141F]/25 dark:border-white/20 text-xs font-bold hover:bg-slate-100 dark:hover:bg-[#282447] cursor-pointer disabled:opacity-50"
+                  >
+                    {t.sidequest.collective.declineInvite}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyInviteId !== null}
+                    onClick={async () => {
+                      setBusyInviteId(invite.id);
+                      try {
+                        const res = await respondCollectiveInvite(invite.id, 'accept');
+                        if (res.ok) {
+                          setSelectedQuestId(invite.questId);
+                        }
+                      } finally {
+                        setBusyInviteId(null);
+                      }
+                    }}
+                    className="vibe-btn-brutal min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#57E6B1] hover:bg-[#41d89f] text-[#14141F] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                  >
+                    {t.sidequest.collective.acceptInvite}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </motion.section>
+      )}
 
       {/* Interactive Scope Filter Segmented Bar */}
       <motion.div
@@ -547,10 +753,39 @@ export function SidequestView() {
           className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4"
         >
           {visibleQuests.map((quest) => {
-            const status = userQuestProgress[quest.id] ?? 'open';
-            const isCompleted = status === 'completed';
-            const isJoined = status === 'joined';
-            const isGrand = quest.xpReward >= GRAND_QUEST_XP;
+            const team = quest.isCollective ? collectiveTeamsByQuestId[quest.id] ?? null : null;
+            const details = normalizeQuestDetails(quest, {
+              userStatus: team?.rewardDistributed ? 'completed' : userQuestProgress[quest.id],
+              currentStep: team ? team.collectiveSteps : userQuestSteps[quest.id] ?? 0,
+              locale,
+            });
+            const collectiveProgress = team
+              ? computeCollectiveProgress({
+                  collectiveSteps: team.collectiveSteps,
+                  targetSteps: team.targetSteps,
+                  status: team.status,
+                  rewardDistributed: team.rewardDistributed,
+                })
+              : null;
+            const cardProgress = collectiveProgress
+              ? {
+                  ...details.progress,
+                  current: collectiveProgress.current,
+                  target: collectiveProgress.target,
+                  percent: collectiveProgress.percent,
+                  isReadyToComplete: collectiveProgress.isGoalReached && !collectiveProgress.isCompleted,
+                }
+              : details.progress;
+
+            const isCompleted = team
+              ? team.rewardDistributed || details.effectiveStatus === 'completed'
+              : details.effectiveStatus === 'completed';
+            const isExpired = !isCompleted && details.effectiveStatus === 'expired';
+            const isInProgress = !isCompleted && !isExpired && details.effectiveStatus === 'in_progress';
+            const isTeamMember = Boolean(
+              team && effectiveViewerUid && team.members.some((m) => m.uid === effectiveViewerUid)
+            );
+            const cadenceKey = quest.collectiveCadence ?? 'weekly';
 
             return (
               <motion.article
@@ -558,50 +793,154 @@ export function SidequestView() {
                 variants={STAGGER_ITEM}
                 whileHover={canHover ? { y: -2 } : undefined}
                 transition={SPRING_SNAPPY}
-                className="vibe-card vibe-card-interactive relative rounded-2xl p-5 flex flex-col justify-between gap-4 max-h-[85dvh] overflow-y-auto"
+                className={`vibe-card vibe-card-interactive relative rounded-2xl p-5 flex flex-col justify-between gap-4 ${
+                  isExpired ? 'opacity-85' : ''
+                }`}
               >
-                <div className="space-y-2.5">
+                <div className="space-y-3">
+                  {/* Top Row: Category + Difficulty + Collective Cadence + Status + XP Reward */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                      <span className="font-semibold text-[#6E44FF] dark:text-[#57E6B1]">
-                        {t.sidequest.filters[quest.scope]}
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      {quest.isCollective ? (
+                        <span
+                          className={`px-2 py-0.5 rounded-full border text-[11px] font-extrabold ${
+                            COLLECTIVE_CADENCE_META[cadenceKey].pillClass
+                          }`}
+                        >
+                          {t.sidequest.collective.cadences[cadenceKey]}
+                        </span>
+                      ) : (
+                        <span className="font-bold text-[#6E44FF] dark:text-[#57E6B1]">
+                          {t.sidequest.filters[quest.scope]}
+                        </span>
+                      )}
+                      <span aria-hidden="true" className="text-slate-400">·</span>
+                      <span className="px-2 py-0.5 rounded-full border border-[#14141F]/25 dark:border-white/20 bg-[#FAF7F2] dark:bg-[#19162E] text-[11px] font-bold text-[#14141F] dark:text-slate-200">
+                        {details.category}
                       </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{isGrand ? t.sidequest.grandChallengeLabel : t.sidequest.smallChallengeLabel}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full border text-[11px] font-extrabold ${details.difficultyMeta.pillClass}`}
+                      >
+                        {t.sidequest.difficulty[details.difficulty]}
+                      </span>
                     </div>
 
-                    {/* Clear "+5 XP" or "+25 XP" Official Challenge Badge */}
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full border-2 border-[#14141F] font-mono tabular-nums text-xs font-extrabold shadow-[2px_2px_0_#14141F] ${
-                        isGrand
-                          ? 'bg-[#DCD0FF] text-[#14141F]'
-                          : 'bg-[#57E6B1] text-[#14141F]'
-                      }`}
-                    >
-                      +{quest.xpReward} XP
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`px-2 py-0.5 rounded-full border text-[11px] font-extrabold ${details.statusMeta.pillClass}`}
+                      >
+                        {t.sidequest.statuses[isCompleted ? 'completed' : details.effectiveStatus]}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full border-2 border-[#14141F] bg-[#57E6B1] text-[#14141F] font-mono tabular-nums text-xs font-extrabold shadow-[2px_2px_0_#14141F]">
+                        +{details.xpReward} XP
+                      </span>
+                    </div>
                   </div>
 
-                  <h2 className="font-display text-lg font-bold leading-snug">
-                    {localize(quest.title)}
-                  </h2>
+                  {/* Clickable Title & Description to open Quest Details Page */}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedQuestId(quest.id)}
+                    aria-label={`${details.title} — ${t.sidequest.openDetails}`}
+                    className="w-full text-left space-y-1.5 group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6E44FF] rounded-lg"
+                  >
+                    <h2 className="font-display text-lg font-bold leading-snug group-hover:text-[#6E44FF] dark:group-hover:text-[#57E6B1] transition-colors">
+                      {details.title}
+                    </h2>
 
-                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {localize(quest.description)}
-                  </p>
+                    <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2">
+                      {details.description}
+                    </p>
+                  </button>
+
+                  {/* Team Strip when Collective */}
+                  {quest.isCollective && team && (
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2">
+                        <div className="flex -space-x-2">
+                          {team.members.slice(0, 4).map((m) => (
+                            <SafeImage
+                              key={m.uid}
+                              src={m.avatarUrl}
+                              alt={m.displayName}
+                              className="w-6 h-6 rounded-full object-cover border-2 border-[#14141F] bg-white"
+                            />
+                          ))}
+                        </div>
+                        <span className="text-xs font-extrabold text-[#14141F] dark:text-slate-200">
+                          {team.teamName}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-mono font-bold text-slate-500 dark:text-slate-400">
+                        {team.members.length} {t.vibe.members}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Measurable Objective & Progress Bar */}
+                  <div className="rounded-xl border border-[#14141F]/15 dark:border-white/15 bg-[#FAF7F2] dark:bg-[#16142B] p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-[#14141F] dark:text-slate-100 truncate">
+                        <Target className="w-3.5 h-3.5 text-[#6E44FF] dark:text-[#57E6B1] shrink-0" aria-hidden="true" />
+                        <span className="truncate">{details.objectiveLabel}</span>
+                      </span>
+                      <span className="font-mono font-extrabold tabular-nums text-[#5129D6] dark:text-[#7DD3FC] shrink-0">
+                        {cardProgress.current}/{cardProgress.target} · {cardProgress.percent}%
+                      </span>
+                    </div>
+
+                    <div
+                      role="progressbar"
+                      aria-label={`${details.title} — ${t.sidequest.progressLabel}`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={cardProgress.percent}
+                      className="h-2.5 w-full rounded-full bg-white dark:bg-[#121024] border border-[#14141F] dark:border-white/20 overflow-hidden"
+                    >
+                      <motion.div
+                        className={`h-full origin-left rounded-full ${
+                          isCompleted
+                            ? 'bg-[#57E6B1]'
+                            : isExpired
+                              ? 'bg-[#DF5763]'
+                              : 'bg-gradient-to-r from-[#38BDF8] via-[#6E44FF] to-[#D946EF]'
+                        }`}
+                        initial={false}
+                        animate={{
+                          scaleX:
+                            cardProgress.percent === 0
+                              ? 0.03
+                              : Math.min(1, cardProgress.percent / 100),
+                        }}
+                        transition={SPRING_ORGANIC}
+                      />
+                    </div>
+                  </div>
                 </div>
 
-                <div className="relative pt-3 border-t border-black/10 dark:border-white/10 flex items-center justify-between gap-3">
-                  <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-3">
+                {/* Footer: Duration, Participants, Details link & Action */}
+                <div className="relative pt-3 border-t border-black/10 dark:border-white/10 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-2.5">
                     <span className="inline-flex items-center gap-1 tabular-nums">
                       <Users className="w-3.5 h-3.5" aria-hidden="true" />
-                      {quest.participantsCount} {t.sidequest.participants}
+                      {team ? team.members.length : quest.participantsCount}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>{localize(quest.deadlineLabel)}</span>
+                    <span className="inline-flex items-center gap-1">
+                      <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
+                      {details.durationLabel}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedQuestId(quest.id)}
+                      className="font-bold text-[#6E44FF] dark:text-[#7DD3FC] hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                    >
+                      <span>{t.sidequest.openDetails}</span>
+                      <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
                   </div>
 
-                  {/* Floating "+5 XP" or "+25 XP" burst over the validated quest card */}
+                  {/* Floating "+X XP" burst over the validated quest card */}
                   <AnimatePresence>
                     {xpBurst?.questId === quest.id && (
                       <motion.span
@@ -619,32 +958,76 @@ export function SidequestView() {
 
                   {isCompleted ? (
                     <motion.span
-                      initial={{ scale: 0.85, opacity: 0 }}
+                      initial={{ scale: 0.9, opacity: 0 }}
                       animate={{ scale: 1, opacity: 1 }}
                       transition={SPRING_SNAPPY}
-                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D7366] dark:text-[#57E6B1] whitespace-nowrap"
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#0D7366]/35 bg-[#EEF8F2] dark:bg-[#192826] inline-flex items-center gap-1.5 text-xs font-bold text-[#0D7366] dark:text-[#57E6B1] whitespace-nowrap"
                     >
                       <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                       {t.sidequest.completed}
                     </motion.span>
-                  ) : isJoined ? (
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.95 }}
-                      transition={SPRING_SNAPPY}
-                      onClick={() =>
-                        handleCompleteWithFeedback(quest.id, quest.xpReward, quest.id)
-                      }
-                      className="vibe-btn-brutal min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl bg-[#57E6B1] hover:bg-[#41d89f] text-[#14141F] text-xs font-bold whitespace-nowrap cursor-pointer inline-flex items-center justify-center touch-manipulation active:scale-95 transition-[color,background-color,border-color,transform] duration-100"
-                    >
-                      {t.sidequest.completeQuest}
-                    </motion.button>
+                  ) : isExpired ? (
+                    <span className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#9F1239]/40 bg-[#FFE4E6] dark:bg-[#3A1624] inline-flex items-center gap-1.5 text-xs font-bold text-[#9F1239] dark:text-[#FDA4AF] whitespace-nowrap">
+                      <AlertCircle className="w-4 h-4" aria-hidden="true" />
+                      {t.sidequest.expiredAction}
+                    </span>
+                  ) : quest.isCollective ? (
+                    isTeamMember ? (
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.95 }}
+                        transition={SPRING_SNAPPY}
+                        onClick={() => setSelectedQuestId(quest.id)}
+                        className="vibe-btn-brutal min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl bg-[#DCD0FF] hover:bg-[#cbb8ff] text-[#14141F] text-xs font-extrabold whitespace-nowrap cursor-pointer inline-flex items-center justify-center touch-manipulation active:scale-95 transition-[color,background-color,border-color,transform] duration-100"
+                      >
+                        {t.sidequest.openDetails}
+                      </motion.button>
+                    ) : (
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.95 }}
+                        transition={SPRING_SNAPPY}
+                        onClick={async () => {
+                          const res = await joinCollectiveTeam(quest.id);
+                          if (res.ok) {
+                            setSelectedQuestId(quest.id);
+                          }
+                        }}
+                        className="vibe-btn-brutal min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl bg-[#6E44FF] hover:bg-[#5b33e8] text-white text-xs font-bold whitespace-nowrap cursor-pointer inline-flex items-center justify-center touch-manipulation active:scale-95 transition-[color,background-color,border-color,transform] duration-100"
+                      >
+                        {t.sidequest.collective.joinTeam}
+                      </motion.button>
+                    )
+                  ) : isInProgress ? (
+                    details.progress.isReadyToComplete ? (
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.95 }}
+                        transition={SPRING_SNAPPY}
+                        onClick={() =>
+                          void handleCompleteWithFeedback(quest.id, details.xpReward, quest.id)
+                        }
+                        className="vibe-btn-brutal min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl bg-[#57E6B1] hover:bg-[#41d89f] text-[#14141F] text-xs font-bold whitespace-nowrap cursor-pointer inline-flex items-center justify-center touch-manipulation active:scale-95 transition-[color,background-color,border-color,transform] duration-100"
+                      >
+                        {t.sidequest.completeQuest}
+                      </motion.button>
+                    ) : (
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.95 }}
+                        transition={SPRING_SNAPPY}
+                        onClick={() => void advanceQuestStep(quest.id, 1)}
+                        className="vibe-btn-brutal min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl bg-[#FFF0A6] hover:bg-[#ffe770] text-[#14141F] text-xs font-extrabold whitespace-nowrap cursor-pointer inline-flex items-center justify-center touch-manipulation active:scale-95 transition-[color,background-color,border-color,transform] duration-100"
+                      >
+                        {t.sidequest.advanceStep} ({details.progress.current}/{details.progress.target})
+                      </motion.button>
+                    )
                   ) : (
                     <motion.button
                       type="button"
                       whileTap={{ scale: 0.95 }}
                       transition={SPRING_SNAPPY}
-                      onClick={() => joinQuest(quest.id)}
+                      onClick={() => void joinQuest(quest.id)}
                       className="vibe-btn-brutal min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl bg-[#6E44FF] hover:bg-[#5b33e8] text-white text-xs font-bold whitespace-nowrap cursor-pointer inline-flex items-center justify-center touch-manipulation active:scale-95 transition-[color,background-color,border-color,transform] duration-100"
                     >
                       {t.sidequest.joinQuest}

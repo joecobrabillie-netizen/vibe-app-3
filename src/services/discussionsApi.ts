@@ -1,6 +1,8 @@
 import type { User as FirebaseUser } from 'firebase/auth';
 import type {
-  DiscussionSortMode,
+  DiscussionCategoryFilter,
+  DiscussionCategoryId,
+  DiscussionFilterMode,
   DiscussionsPageResponse,
   DiscussionValidationErrorKey,
   ServerNotificationPayload,
@@ -39,7 +41,8 @@ export async function fetchDiscussionsPageFromDb(params: {
   firebaseUser: FirebaseUser | null;
   profileId: string;
   isGuest: boolean;
-  sort: DiscussionSortMode;
+  category: DiscussionCategoryFilter;
+  filter: DiscussionFilterMode;
   offset: number;
   limit: number;
 }): Promise<DiscussionsPageResponse | null> {
@@ -52,7 +55,8 @@ export async function fetchDiscussionsPageFromDb(params: {
     if (!target) return null;
 
     const query = new URLSearchParams({
-      sort: params.sort,
+      category: params.category,
+      filter: params.filter,
       offset: String(params.offset),
       limit: String(params.limit),
     });
@@ -74,6 +78,7 @@ export async function createDiscussionInDbApi(params: {
   profileId: string;
   title: string;
   prompt: string;
+  category?: DiscussionCategoryId;
   sensitivity: SensitivityLevel;
 }): Promise<{ ok: true; discussionId: string } | { ok: false; errorKey?: DiscussionValidationErrorKey; error?: string }> {
   try {
@@ -87,6 +92,7 @@ export async function createDiscussionInDbApi(params: {
       body: JSON.stringify({
         title: params.title,
         prompt: params.prompt,
+        category: params.category ?? 'general',
         sensitivity: params.sensitivity,
       }),
     });

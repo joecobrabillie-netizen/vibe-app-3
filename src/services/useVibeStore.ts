@@ -16,8 +16,10 @@ import type { ProfileCustomizationDraft } from '../logic/profileCustomization';
 import { evaluateSafetyAccess, type UserSafetySettings } from '../logic/safetyPolicy';
 import type { PollsSnapshotResponse } from '../logic/unfilteredPolls';
 import type { ServerNotificationPayload } from '../logic/unfilteredDiscussions';
+import type { SidequestsSnapshotResponse } from '../logic/sidequests';
 import {
   DirectMessageAttachment,
+  DiscussionCategory,
   PostAttachments,
   Profile,
   QuestDifficulty,
@@ -119,18 +121,35 @@ export function useVibeStore() {
     dispatch({ type: 'JOIN_QUEST', questId });
   }, []);
 
+  const advanceQuestStep = useCallback((questId: string, delta: number = 1) => {
+    dispatch({ type: 'ADVANCE_QUEST_STEP', questId, delta });
+  }, []);
+
   const completeQuest = useCallback((questId: string) => {
     dispatch({ type: 'COMPLETE_QUEST', questId });
   }, []);
+
+  const hydrateSidequests = useCallback(
+    (profileId: string, snapshot: SidequestsSnapshotResponse) => {
+      dispatch({ type: 'HYDRATE_SIDEQUESTS', profileId, snapshot });
+    },
+    []
+  );
 
   const createQuest = useCallback(
     (input: {
       id?: string;
       title: string;
       description: string;
+      detailedDescription?: string;
       scope: QuestScope;
       difficulty: QuestDifficulty;
       category: string;
+      durationLabel?: { fr: string; en: string };
+      expiresAt?: string;
+      objectiveLabel?: string;
+      targetSteps?: number;
+      conditions?: string[];
     }) => {
       dispatch({ type: 'CREATE_QUEST', input });
     },
@@ -262,12 +281,13 @@ export function useVibeStore() {
       title: string,
       prompt: string,
       sensitivity: SensitivityLevel,
-      id?: string
+      id?: string,
+      category?: DiscussionCategory
     ): { ok: boolean; errorKey?: 'unsafeContactInfo' } => {
       if (!sanitizeUserText(title).safe || !sanitizeUserText(prompt).safe) {
         return { ok: false, errorKey: 'unsafeContactInfo' };
       }
-      dispatch({ type: 'CREATE_DISCUSSION', id, title, prompt, sensitivity });
+      dispatch({ type: 'CREATE_DISCUSSION', id, title, prompt, category, sensitivity });
       return { ok: true };
     },
     []
@@ -426,7 +446,9 @@ export function useVibeStore() {
     resetDemoData,
     grantDemoXp,
     joinQuest,
+    advanceQuestStep,
     completeQuest,
+    hydrateSidequests,
     createQuest,
     toggleCommunityMembership,
     createPost,

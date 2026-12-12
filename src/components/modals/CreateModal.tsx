@@ -10,12 +10,31 @@ import {
   type PollDurationHours,
 } from '../../logic/unfilteredPolls';
 import {
+  DISCUSSION_CATEGORIES,
+  type DiscussionCategoryId,
+} from '../../logic/unfilteredDiscussions';
+import {
+  SIDEQUEST_CATEGORIES,
+  SIDEQUEST_DIFFICULTY_META,
+  SIDEQUEST_DURATION_PRESETS,
+  validateCreateSidequestInput,
+  type SidequestDurationPresetId,
+} from '../../logic/sidequests';
+import {
+  COLLECTIVE_CADENCE_META,
+  validateCreateCollectiveQuestInput,
+} from '../../logic/collectiveQuests';
+import {
   getAgeGroup,
   sanitizeUserText,
   validatePostInput,
-  validateQuestInput,
 } from '../../logic/vibeRules';
-import { QuestDifficulty, QuestScope, SensitivityLevel } from '../../types/vibe';
+import {
+  CollectiveQuestCadence,
+  QuestDifficulty,
+  QuestScope,
+  SensitivityLevel,
+} from '../../types/vibe';
 import { EASE_SMOOTH, SPRING_SHEET, SPRING_SNAPPY } from '../ui/MotionPrimitives';
 import { PollCreatorSection } from './PollCreatorSection';
 
@@ -25,12 +44,14 @@ export function CreateModal() {
     createInitialTab,
     state: { communities },
     currentUser,
+    communityDirectory,
     locale,
     t,
     localize,
     closeCreate,
     createPost,
     createQuest,
+    createCollectiveQuest,
     createPoll,
     createDiscussion,
     setActivePillar,
@@ -50,10 +71,24 @@ export function CreateModal() {
   const [communityId, setCommunityId] = useState(communities[0]?.id || '');
   const [postSensitivity, setPostSensitivity] = useState<SensitivityLevel>('standard');
 
+  const defaultCommunityId = currentUser.joinedCommunityIds[0] || communities[0]?.id || '';
+  const [questMode, setQuestMode] = useState<'solo' | 'collective'>('solo');
   const [questTitle, setQuestTitle] = useState('');
   const [questDesc, setQuestDesc] = useState('');
+  const [questDetailedDesc, setQuestDetailedDesc] = useState('');
   const [questScope, setQuestScope] = useState<QuestScope>('daily');
+  const [collectiveCadence, setCollectiveCadence] = useState<CollectiveQuestCadence>('weekly');
+  const [collectiveCommunityId, setCollectiveCommunityId] = useState<string>(defaultCommunityId);
+  const [collectiveTeamName, setCollectiveTeamName] = useState('');
+  const [collectiveInvitedIds, setCollectiveInvitedIds] = useState<string[]>([]);
   const [questDifficulty, setQuestDifficulty] = useState<QuestDifficulty>('easy');
+  const [questCategory, setQuestCategory] = useState<string>(SIDEQUEST_CATEGORIES[0]);
+  const [questDurationPreset, setQuestDurationPreset] =
+    useState<SidequestDurationPresetId>('48h');
+  const [questObjective, setQuestObjective] = useState('');
+  const [questTargetSteps, setQuestTargetSteps] = useState<number>(1);
+  const [questConditionsText, setQuestConditionsText] = useState('');
+  const [questSubmitting, setQuestSubmitting] = useState(false);
 
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollContext, setPollContext] = useState('');
@@ -67,6 +102,7 @@ export function CreateModal() {
 
   const [discTitle, setDiscTitle] = useState('');
   const [discPrompt, setDiscPrompt] = useState('');
+  const [discCategory, setDiscCategory] = useState<DiscussionCategoryId>('general');
   const [discSensitivity, setDiscSensitivity] = useState<SensitivityLevel>('standard');
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -77,8 +113,12 @@ export function CreateModal() {
       setErrorMsg(null);
       setPollPreviewMode(false);
       setPollSubmitting(false);
+      setQuestSubmitting(false);
+      if (!collectiveCommunityId && defaultCommunityId) {
+        setCollectiveCommunityId(defaultCommunityId);
+      }
     }
-  }, [createOpen, createInitialTab]);
+  }, [createOpen, createInitialTab, collectiveCommunityId, defaultCommunityId]);
 
   const mapPollErrorKey = (key: CreatePollValidationErrorKey): string => {
     switch (key) {
@@ -161,22 +201,107 @@ export function CreateModal() {
     }
 
     if (tab === 'quest') {
-      const check = validateQuestInput(questTitle, questDesc);
-      if (!check.valid && check.errorKey) {
-        setErrorMsg(t.validation[check.errorKey]);
+      if (questSubmitting) return;
+      const conditions = questConditionsText
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+
+      if (questMode === 'collective') {
+        const collectivePayload = {
+          title: questTitle,
+          description: questDesc,
+          detailedDescription: questDetailedDesc.trim() || questDesc,
+          cadence: collectiveCadence,
+          difficulty: questDifficulty,
+          category: questCategory,
+          communityId: collectiveCommunityId,
+          teamName: collectiveTeamName,
+          durationPreset: questDurationPreset,
+          objectiveLabel: questObjective,
+          targetSteps: Math.max(2, questTargetSteps),
+          conditions,
+          invitedProfileIds: collectiveInvitedIds,
+        };
+        const check = validateCreateCollectiveQuestInput(collectivePayload);
+        if (!check.ok) {
+          setErrorMsg(t.validation[check.errorKey] ?? t.validation.requiredText);
+          return;
+        }
+        setQuestSubmitting(true);
+        try {
+          const res = await createCollectiveQuest(collectivePayload);
+          if (!res.ok) {
+            setErrorMsg(
+              (res.errorKey && t.validation[res.errorKey]) || t.validation.requiredText
+            );
+            return;
+          }
+          setQuestMode('solo');
+          setQuestTitle('');
+          setQuestDesc('');
+          setQuestDetailedDesc('');
+          setQuestScope('daily');
+          setCollectiveCadence('weekly');
+          setCollectiveCommunityId(defaultCommunityId);
+          setCollectiveTeamName('');
+          setCollectiveInvitedIds([]);
+          setQuestDifficulty('easy');
+          setQuestCategory(SIDEQUEST_CATEGORIES[0]);
+          setQuestDurationPreset('48h');
+          setQuestObjective('');
+          setQuestTargetSteps(1);
+          setQuestConditionsText('');
+          setActivePillar('sidequest');
+          closeCreate();
+        } finally {
+          setQuestSubmitting(false);
+        }
         return;
       }
-      createQuest({
+
+      const questPayload = {
         title: questTitle,
         description: questDesc,
+        detailedDescription: questDetailedDesc.trim() || questDesc,
         scope: questScope,
         difficulty: questDifficulty,
-        category: t.modals.defaultQuestCategory,
-      });
-      setQuestTitle('');
-      setQuestDesc('');
-      setActivePillar('sidequest');
-      closeCreate();
+        category: questCategory,
+        durationPreset: questDurationPreset,
+        objectiveLabel: questObjective,
+        targetSteps: questTargetSteps,
+        conditions,
+      };
+      const check = validateCreateSidequestInput(questPayload);
+      if (!check.ok) {
+        setErrorMsg(t.validation[check.errorKey] ?? t.validation.requiredText);
+        return;
+      }
+
+      setQuestSubmitting(true);
+      try {
+        const res = await createQuest(questPayload);
+        if (!res.ok) {
+          setErrorMsg(
+            (res.errorKey && t.validation[res.errorKey]) || t.validation.requiredText
+          );
+          return;
+        }
+        setQuestTitle('');
+        setQuestDesc('');
+        setQuestDetailedDesc('');
+        setQuestScope('daily');
+        setQuestDifficulty('easy');
+        setQuestCategory(SIDEQUEST_CATEGORIES[0]);
+        setQuestDurationPreset('48h');
+        setQuestObjective('');
+        setQuestTargetSteps(1);
+        setQuestConditionsText('');
+        setActivePillar('sidequest');
+        closeCreate();
+      } finally {
+        setQuestSubmitting(false);
+      }
       return;
     }
 
@@ -245,14 +370,16 @@ export function CreateModal() {
     const result = await createDiscussion(
       discTitle,
       discPrompt,
-      isMinor ? 'standard' : discSensitivity
+      isMinor ? 'standard' : discSensitivity,
+      discCategory
     );
     if (result && !result.ok && result.errorKey) {
-      setErrorMsg(t.validation[result.errorKey]);
+      setErrorMsg(t.validation[result.errorKey] ?? t.validation.requiredText);
       return;
     }
     setDiscTitle('');
     setDiscPrompt('');
+    setDiscCategory('general');
     setDiscSensitivity('standard');
     setActivePillar('unfiltered');
     closeCreate();
@@ -393,8 +520,159 @@ export function CreateModal() {
 
               {tab === 'quest' && (
                 <>
+                  {/* Solo vs Collective Mission Format */}
                   <div className="space-y-1.5">
-                    <label htmlFor="create-quest-title" className="block text-xs font-medium">
+                    <span className="block text-xs font-bold">{t.modals.questModeLabel}</span>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(
+                        [
+                          { id: 'solo', label: t.modals.questModeSolo },
+                          { id: 'collective', label: t.modals.questModeCollective },
+                        ] as const
+                      ).map((opt) => {
+                        const active = questMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setQuestMode(opt.id);
+                              setErrorMsg(null);
+                              if (opt.id === 'collective') {
+                                if (questTargetSteps < 2) setQuestTargetSteps(3);
+                                setQuestDurationPreset(
+                                  COLLECTIVE_CADENCE_META[collectiveCadence].defaultDurationPreset
+                                );
+                              }
+                            }}
+                            className={`min-h-[44px] px-3 rounded-xl border-2 text-xs font-bold cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-[#14141F] text-white border-[#14141F] dark:bg-[#6E44FF] dark:border-white/30 shadow-[2px_2px_0_#FF7A59]'
+                                : 'bg-[#FAF6F0] dark:bg-[#17152B] text-[#14141F] dark:text-slate-200 border-[#14141F]/20 dark:border-white/20 hover:border-[#14141F]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {questMode === 'collective' && (
+                    <div className="rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-[#F4F0FF] dark:bg-[#2A2550] p-3.5 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor="create-collective-community"
+                            className="block text-xs font-bold"
+                          >
+                            {t.modals.collectiveCommunityLabel}
+                          </label>
+                          <select
+                            id="create-collective-community"
+                            value={collectiveCommunityId}
+                            onChange={(e) => setCollectiveCommunityId(e.target.value)}
+                            className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/20 dark:border-white/20 bg-white dark:bg-[#17152B] text-base sm:text-sm font-medium"
+                          >
+                            {communities.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {localize(c.name)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor="create-collective-team-name"
+                            className="block text-xs font-bold"
+                          >
+                            {t.modals.collectiveTeamNameLabel}
+                          </label>
+                          <input
+                            id="create-collective-team-name"
+                            type="text"
+                            value={collectiveTeamName}
+                            onChange={(e) => setCollectiveTeamName(e.target.value)}
+                            placeholder={t.modals.collectiveTeamNamePlaceholder}
+                            className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/20 dark:border-white/20 bg-white dark:bg-[#17152B] text-base sm:text-sm"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <span className="block text-xs font-bold">
+                          {t.modals.collectiveInvitesLabel}
+                        </span>
+                        {communityDirectory.length === 0 ? (
+                          <p className="text-xs text-slate-600 dark:text-slate-300">
+                            {t.modals.collectiveNoMembersHint}
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto pr-1">
+                            {[...communityDirectory]
+                              .sort((a, b) => {
+                                const aIn = a.communityIds.includes(collectiveCommunityId) ? 0 : 1;
+                                const bIn = b.communityIds.includes(collectiveCommunityId) ? 0 : 1;
+                                return aIn - bIn;
+                              })
+                              .map((member) => {
+                                const checked = collectiveInvitedIds.includes(member.profileId);
+                                const sharesCommunity = member.communityIds.includes(
+                                  collectiveCommunityId
+                                );
+                                return (
+                                  <label
+                                    key={member.uid}
+                                    className={`flex items-center gap-2.5 p-2 rounded-xl border-2 cursor-pointer transition-colors ${
+                                      checked
+                                        ? 'bg-[#D6F5E3] dark:bg-[#1E3B2E] border-[#14141F]'
+                                        : 'bg-white dark:bg-[#17152B] border-[#14141F]/20 dark:border-white/15 hover:border-[#14141F]/60'
+                                    }`}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => {
+                                        setCollectiveInvitedIds((prev) =>
+                                          prev.includes(member.profileId)
+                                            ? prev.filter((id) => id !== member.profileId)
+                                            : [...prev, member.profileId]
+                                        );
+                                      }}
+                                      className="h-4 w-4 accent-[#14141F]"
+                                    />
+                                    <img
+                                      src={member.avatarUrl}
+                                      alt=""
+                                      className="w-7 h-7 rounded-full border border-[#14141F] object-cover shrink-0"
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-xs font-bold truncate">
+                                        {member.displayName}
+                                      </p>
+                                      <p className="text-[11px] text-slate-500 dark:text-slate-300 truncate">
+                                        @{member.username}
+                                        {sharesCommunity
+                                          ? locale === 'fr'
+                                            ? ' · Communauté'
+                                            : ' · Community'
+                                          : ''}
+                                      </p>
+                                    </div>
+                                  </label>
+                                );
+                              })}
+                          </div>
+                        )}
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                          {t.modals.collectiveCreateHint}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <label htmlFor="create-quest-title" className="block text-xs font-bold">
                       {t.modals.questTitleLabel}
                     </label>
                     <input
@@ -402,53 +680,190 @@ export function CreateModal() {
                       type="text"
                       value={questTitle}
                       onChange={(e) => setQuestTitle(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl border border-black/10 dark:border-white/15 bg-[#F6F6FB] dark:bg-[#17152B] text-base sm:text-sm"
+                      className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#F6F6FB] dark:bg-[#17152B] text-base sm:text-sm"
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label htmlFor="create-quest-desc" className="block text-xs font-medium">
+                    <label htmlFor="create-quest-desc" className="block text-xs font-bold">
                       {t.modals.questDescLabel}
                     </label>
                     <textarea
                       id="create-quest-desc"
-                      rows={3}
+                      rows={2}
                       value={questDesc}
                       onChange={(e) => setQuestDesc(e.target.value)}
-                      className="w-full p-3 rounded-xl border border-black/10 dark:border-white/15 bg-[#F6F6FB] dark:bg-[#17152B] text-base sm:text-sm"
+                      className="w-full p-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#F6F6FB] dark:bg-[#17152B] text-base sm:text-sm"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="create-quest-detailed-desc"
+                      className="block text-xs font-bold"
+                    >
+                      {t.modals.questDetailedDescLabel}
+                    </label>
+                    <textarea
+                      id="create-quest-detailed-desc"
+                      rows={2}
+                      value={questDetailedDesc}
+                      onChange={(e) => setQuestDetailedDesc(e.target.value)}
+                      placeholder={t.modals.questDetailedDescPlaceholder}
+                      className="w-full p-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#F6F6FB] dark:bg-[#17152B] text-base sm:text-sm"
                     />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <label htmlFor="create-quest-scope" className="block text-xs font-medium">
-                        {t.modals.questScopeLabel}
+                      <label htmlFor="create-quest-category" className="block text-xs font-bold">
+                        {t.modals.questCategoryLabel}
                       </label>
                       <select
-                        id="create-quest-scope"
-                        value={questScope}
-                        onChange={(e) => setQuestScope(e.target.value as QuestScope)}
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-black/10 dark:border-white/15 bg-[#F6F6FB] dark:bg-[#17152B] text-base sm:text-sm"
+                        id="create-quest-category"
+                        value={questCategory}
+                        onChange={(e) => setQuestCategory(e.target.value)}
+                        className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#F6F6FB] dark:bg-[#17152B] text-base sm:text-sm font-medium"
                       >
-                        <option value="daily">{t.sidequest.filters.daily}</option>
-                        <option value="weekly">{t.sidequest.filters.weekly}</option>
-                        <option value="global">{t.sidequest.filters.global}</option>
-                        <option value="friend">{t.sidequest.filters.friend}</option>
+                        {SIDEQUEST_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
                       </select>
                     </div>
                     <div className="space-y-1.5">
-                      <label htmlFor="create-quest-diff" className="block text-xs font-medium">
+                      <label htmlFor="create-quest-duration" className="block text-xs font-bold">
+                        {t.modals.questDurationLabel}
+                      </label>
+                      <select
+                        id="create-quest-duration"
+                        value={questDurationPreset}
+                        onChange={(e) =>
+                          setQuestDurationPreset(e.target.value as SidequestDurationPresetId)
+                        }
+                        className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#F6F6FB] dark:bg-[#17152B] text-base sm:text-sm font-medium"
+                      >
+                        {SIDEQUEST_DURATION_PRESETS.map((preset) => (
+                          <option key={preset.id} value={preset.id}>
+                            {locale === 'fr' ? preset.labelFr : preset.labelEn}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {questMode === 'collective' ? (
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="create-collective-cadence"
+                          className="block text-xs font-bold"
+                        >
+                          {t.modals.collectiveCadenceLabel}
+                        </label>
+                        <select
+                          id="create-collective-cadence"
+                          value={collectiveCadence}
+                          onChange={(e) => {
+                            const next = e.target.value as CollectiveQuestCadence;
+                            setCollectiveCadence(next);
+                            setQuestDurationPreset(
+                              COLLECTIVE_CADENCE_META[next].defaultDurationPreset
+                            );
+                          }}
+                          className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#F6F6FB] dark:bg-[#17152B] text-base sm:text-sm font-medium"
+                        >
+                          {(['daily', 'weekly', 'event'] as const).map((cadenceId) => (
+                            <option key={cadenceId} value={cadenceId}>
+                              {t.sidequest.collective.cadences[cadenceId]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <label htmlFor="create-quest-scope" className="block text-xs font-bold">
+                          {t.modals.questScopeLabel}
+                        </label>
+                        <select
+                          id="create-quest-scope"
+                          value={questScope}
+                          onChange={(e) => setQuestScope(e.target.value as QuestScope)}
+                          className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#F6F6FB] dark:bg-[#17152B] text-base sm:text-sm font-medium"
+                        >
+                          <option value="daily">{t.sidequest.filters.daily}</option>
+                          <option value="weekly">{t.sidequest.filters.weekly}</option>
+                          <option value="global">{t.sidequest.filters.global}</option>
+                          <option value="friend">{t.sidequest.filters.friend}</option>
+                        </select>
+                      </div>
+                    )}
+                    <div className="space-y-1.5">
+                      <label htmlFor="create-quest-diff" className="block text-xs font-bold">
                         {t.modals.questDifficultyLabel}
                       </label>
                       <select
                         id="create-quest-diff"
                         value={questDifficulty}
                         onChange={(e) => setQuestDifficulty(e.target.value as QuestDifficulty)}
-                        className="w-full min-h-[44px] px-3 rounded-xl border border-black/10 dark:border-white/15 bg-[#F6F6FB] dark:bg-[#17152B] text-base sm:text-sm"
+                        className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#F6F6FB] dark:bg-[#17152B] text-base sm:text-sm font-medium"
                       >
-                        <option value="easy">{t.sidequest.smallChallengeLabel} (+5 XP)</option>
-                        <option value="medium">{t.sidequest.grandChallengeLabel} (+25 XP)</option>
-                        <option value="hard">{t.sidequest.difficulty.hard} (+25 XP)</option>
+                        {(['easy', 'medium', 'hard', 'extreme'] as const).map((diffId) => {
+                          const meta = SIDEQUEST_DIFFICULTY_META[diffId];
+                          const label = locale === 'fr' ? meta.labelFr : meta.labelEn;
+                          return (
+                            <option key={diffId} value={diffId}>
+                              {label} (+{meta.xpReward} XP)
+                            </option>
+                          );
+                        })}
                       </select>
                     </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-[1fr_130px] gap-3">
+                    <div className="space-y-1.5">
+                      <label htmlFor="create-quest-objective" className="block text-xs font-bold">
+                        {t.modals.questObjectiveLabel}
+                      </label>
+                      <input
+                        id="create-quest-objective"
+                        type="text"
+                        value={questObjective}
+                        onChange={(e) => setQuestObjective(e.target.value)}
+                        placeholder={t.modals.questObjectivePlaceholder}
+                        className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#F6F6FB] dark:bg-[#17152B] text-base sm:text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label htmlFor="create-quest-steps" className="block text-xs font-bold">
+                        {t.modals.questTargetStepsLabel}
+                      </label>
+                      <select
+                        id="create-quest-steps"
+                        value={questMode === 'collective' ? Math.max(2, questTargetSteps) : questTargetSteps}
+                        onChange={(e) => setQuestTargetSteps(Number(e.target.value))}
+                        className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#F6F6FB] dark:bg-[#17152B] text-base sm:text-sm font-medium"
+                      >
+                        {(questMode === 'collective'
+                          ? [2, 3, 4, 5, 7, 10]
+                          : [1, 2, 3, 4, 5, 7, 10]
+                        ).map((n) => (
+                          <option key={n} value={n}>
+                            {n}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="create-quest-conditions" className="block text-xs font-bold">
+                      {t.modals.questConditionsLabel}
+                    </label>
+                    <textarea
+                      id="create-quest-conditions"
+                      rows={3}
+                      value={questConditionsText}
+                      onChange={(e) => setQuestConditionsText(e.target.value)}
+                      placeholder={t.modals.questConditionsPlaceholder}
+                      className="w-full p-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#F6F6FB] dark:bg-[#17152B] text-base sm:text-sm"
+                    />
                   </div>
                 </>
               )}
@@ -490,6 +905,23 @@ export function CreateModal() {
 
               {tab === 'discussion' && (
                 <>
+                  <div className="space-y-1.5">
+                    <label htmlFor="create-disc-category" className="block text-xs font-medium">
+                      {t.modals.discussionCategoryLabel}
+                    </label>
+                    <select
+                      id="create-disc-category"
+                      value={discCategory}
+                      onChange={(e) => setDiscCategory(e.target.value as DiscussionCategoryId)}
+                      className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#F6F6FB] dark:bg-[#17152B] text-base sm:text-sm font-medium"
+                    >
+                      {DISCUSSION_CATEGORIES.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.label[locale]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="space-y-1.5">
                     <label htmlFor="create-disc-title" className="block text-xs font-medium">
                       {t.modals.discussionTitleLabel}
@@ -569,7 +1001,9 @@ export function CreateModal() {
 
                   <motion.button
                     type="submit"
-                    disabled={tab === 'poll' && pollSubmitting}
+                    disabled={
+                      (tab === 'poll' && pollSubmitting) || (tab === 'quest' && questSubmitting)
+                    }
                     whileTap={{ scale: 0.97 }}
                     transition={SPRING_SNAPPY}
                     className="vibe-btn-brutal min-h-[44px] min-w-[44px] px-5 py-2 rounded-xl bg-[#FF7A59] hover:bg-[#F26644] text-[#14141F] text-sm font-bold cursor-pointer touch-manipulation disabled:opacity-60 disabled:cursor-not-allowed"

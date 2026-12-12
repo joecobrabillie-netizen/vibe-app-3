@@ -195,6 +195,8 @@ export const unfilteredDiscussions = pgTable('unfiltered_discussions', {
   authorName: text('author_name').notNull().default('Membre VIBE'),
   authorUsername: text('author_username').notNull().default('membre.vibe'),
   authorXp: integer('author_xp').notNull().default(0),
+  category: text('category').notNull().default('general'),
+  isDailyQuestion: boolean('is_daily_question').notNull().default(false),
   titleFr: text('title_fr').notNull(),
   titleEn: text('title_en').notNull(),
   promptFr: text('prompt_fr').notNull(),
@@ -291,6 +293,162 @@ export const userNotifications = pgTable('user_notifications', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+export interface DbQuestConditionItem {
+  fr: string;
+  en: string;
+}
+
+export const sidequestQuests = pgTable('sidequest_quests', {
+  id: text('id').primaryKey(),
+  creatorUid: text('creator_uid').notNull(),
+  creatorId: text('creator_id').notNull(),
+  titleFr: text('title_fr').notNull(),
+  titleEn: text('title_en').notNull(),
+  descriptionFr: text('description_fr').notNull(),
+  descriptionEn: text('description_en').notNull(),
+  detailedDescriptionFr: text('detailed_description_fr').notNull().default(''),
+  detailedDescriptionEn: text('detailed_description_en').notNull().default(''),
+  scope: text('scope').notNull().default('daily'),
+  difficulty: text('difficulty').notNull().default('easy'),
+  category: text('category').notNull().default('Communauté'),
+  xpReward: integer('xp_reward').notNull().default(5),
+  durationLabelFr: text('duration_label_fr').notNull().default('48 heures'),
+  durationLabelEn: text('duration_label_en').notNull().default('48 hours'),
+  deadlineLabelFr: text('deadline_label_fr').notNull().default('48 heures'),
+  deadlineLabelEn: text('deadline_label_en').notNull().default('48 hours'),
+  expiresAt: timestamp('expires_at'),
+  objectiveLabelFr: text('objective_label_fr').notNull().default(''),
+  objectiveLabelEn: text('objective_label_en').notNull().default(''),
+  targetSteps: integer('target_steps').notNull().default(1),
+  conditionsJson: jsonb('conditions_json').$type<DbQuestConditionItem[]>().notNull().default([]),
+  isCollective: boolean('is_collective').notNull().default(false),
+  collectiveCadence: text('collective_cadence'),
+  communityId: text('community_id'),
+  participantsBase: integer('participants_base').notNull().default(0),
+  isArchived: boolean('is_archived').notNull().default(false),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const sidequestQuestProgress = pgTable(
+  'sidequest_quest_progress',
+  {
+    id: serial('id').primaryKey(),
+    uid: text('uid').notNull(),
+    questId: text('quest_id').notNull(),
+    status: text('status').notNull().default('in_progress'), // 'in_progress' | 'completed'
+    currentStep: integer('current_step').notNull().default(0),
+    targetSteps: integer('target_steps').notNull().default(1),
+    joinedAt: timestamp('joined_at').defaultNow().notNull(),
+    completedAt: timestamp('completed_at'),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('sidequest_quest_progress_uid_quest_idx').on(table.uid, table.questId),
+  ]
+);
+
+export const sidequestTeams = pgTable('sidequest_teams', {
+  id: text('id').primaryKey(),
+  questId: text('quest_id').notNull().unique(),
+  teamName: text('team_name').notNull(),
+  communityId: text('community_id'),
+  creatorUid: text('creator_uid').notNull(),
+  status: text('status').notNull().default('active'), // 'active' | 'completed'
+  rewardDistributed: boolean('reward_distributed').notNull().default(false),
+  collectiveSteps: integer('collective_steps').notNull().default(0),
+  completedAt: timestamp('completed_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const sidequestTeamMembers = pgTable(
+  'sidequest_team_members',
+  {
+    id: serial('id').primaryKey(),
+    teamId: text('team_id').notNull(),
+    questId: text('quest_id').notNull(),
+    uid: text('uid').notNull(),
+    profileId: text('profile_id').notNull(),
+    displayName: text('display_name').notNull(),
+    username: text('username').notNull(),
+    avatarUrl: text('avatar_url').notNull().default(''),
+    role: text('role').notNull().default('member'), // 'leader' | 'member'
+    contributionsCount: integer('contributions_count').notNull().default(0),
+    stepsContributed: integer('steps_contributed').notNull().default(0),
+    joinedAt: timestamp('joined_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('sidequest_team_members_team_uid_idx').on(table.teamId, table.uid),
+  ]
+);
+
+export const sidequestTeamInvites = pgTable(
+  'sidequest_team_invites',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('team_id').notNull(),
+    questId: text('quest_id').notNull(),
+    communityId: text('community_id'),
+    inviterUid: text('inviter_uid').notNull(),
+    inviterName: text('inviter_name').notNull(),
+    inviteeUid: text('invitee_uid').notNull(),
+    inviteeId: text('invitee_id').notNull(),
+    inviteeName: text('invitee_name').notNull(),
+    inviteeUsername: text('invitee_username').notNull(),
+    status: text('status').notNull().default('pending'), // 'pending' | 'accepted' | 'declined'
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('sidequest_team_invites_team_invitee_idx').on(table.teamId, table.inviteeUid),
+  ]
+);
+
+export const sidequestCollectiveContributions = pgTable('sidequest_collective_contributions', {
+  id: text('id').primaryKey(),
+  teamId: text('team_id').notNull(),
+  questId: text('quest_id').notNull(),
+  contributorUid: text('contributor_uid').notNull(),
+  contributorId: text('contributor_id').notNull(),
+  contributorName: text('contributor_name').notNull(),
+  contributorUsername: text('contributor_username').notNull(),
+  proofType: text('proof_type').notNull(),
+  proofSummary: text('proof_summary').notNull(),
+  verificationCode: text('verification_code').notNull(),
+  stepsDelta: integer('steps_delta').notNull().default(1),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const sidequestCollectiveMessages = pgTable('sidequest_collective_messages', {
+  id: text('id').primaryKey(),
+  teamId: text('team_id').notNull(),
+  questId: text('quest_id').notNull(),
+  authorUid: text('author_uid').notNull(),
+  authorId: text('author_id').notNull(),
+  authorName: text('author_name').notNull(),
+  authorUsername: text('author_username').notNull(),
+  authorAvatarUrl: text('author_avatar_url').notNull().default(''),
+  body: text('body').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const sidequestQuestRewards = pgTable(
+  'sidequest_quest_rewards',
+  {
+    id: serial('id').primaryKey(),
+    questId: text('quest_id').notNull(),
+    teamId: text('team_id').notNull(),
+    uid: text('uid').notNull(),
+    xpAwarded: integer('xp_awarded').notNull(),
+    distributedAt: timestamp('distributed_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('sidequest_quest_rewards_quest_uid_idx').on(table.questId, table.uid),
+  ]
+);
+
 export type UserProfileRow = typeof userProfiles.$inferSelect;
 export type NewUserProfileRow = typeof userProfiles.$inferInsert;
 export type XpEventRow = typeof xpEvents.$inferSelect;
@@ -308,3 +466,12 @@ export type UnfilteredDiscussionReactionRow = typeof unfilteredDiscussionReactio
 export type UnfilteredDiscussionFollowRow = typeof unfilteredDiscussionFollows.$inferSelect;
 export type UnfilteredHiddenContentRow = typeof unfilteredHiddenContents.$inferSelect;
 export type UserNotificationRow = typeof userNotifications.$inferSelect;
+export type SidequestQuestRow = typeof sidequestQuests.$inferSelect;
+export type SidequestQuestProgressRow = typeof sidequestQuestProgress.$inferSelect;
+export type SidequestTeamRow = typeof sidequestTeams.$inferSelect;
+export type SidequestTeamMemberRow = typeof sidequestTeamMembers.$inferSelect;
+export type SidequestTeamInviteRow = typeof sidequestTeamInvites.$inferSelect;
+export type SidequestCollectiveContributionRow = typeof sidequestCollectiveContributions.$inferSelect;
+export type SidequestCollectiveMessageRow = typeof sidequestCollectiveMessages.$inferSelect;
+export type SidequestQuestRewardRow = typeof sidequestQuestRewards.$inferSelect;
+

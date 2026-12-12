@@ -108,14 +108,16 @@ export interface Comment {
   status: 'active' | 'deleted';
 }
 
-export type QuestScope = 'daily' | 'weekly' | 'global' | 'friend';
-export type QuestDifficulty = 'easy' | 'medium' | 'hard';
-export type QuestStatus = 'open' | 'joined' | 'completed';
+export type QuestScope = 'daily' | 'weekly' | 'global' | 'friend' | 'event';
+export type QuestDifficulty = 'easy' | 'medium' | 'hard' | 'extreme';
+export type QuestStatus = 'open' | 'joined' | 'completed' | 'expired';
+export type CollectiveQuestCadence = 'daily' | 'weekly' | 'event';
 
 export interface Quest {
   id: string;
   title: LocalizedText | string;
   description: LocalizedText | string;
+  detailedDescription?: LocalizedText | string;
   scope: QuestScope;
   difficulty: QuestDifficulty;
   xpReward: number;
@@ -123,6 +125,14 @@ export interface Quest {
   participantsCount: number;
   category: string;
   deadlineLabel: LocalizedText;
+  durationLabel?: LocalizedText | string;
+  expiresAt?: string | null;
+  objectiveLabel?: LocalizedText | string;
+  targetSteps?: number;
+  conditions?: Array<LocalizedText | string>;
+  isCollective?: boolean;
+  collectiveCadence?: CollectiveQuestCadence | null;
+  communityId?: string | null;
   isArchived?: boolean;
 }
 
@@ -165,9 +175,20 @@ export interface Poll {
   status: 'active' | 'hidden' | 'deleted';
 }
 
+export type DiscussionCategory =
+  | 'gaming'
+  | 'music'
+  | 'tech'
+  | 'creation'
+  | 'society'
+  | 'lifestyle'
+  | 'general';
+
 export interface DiscussionTopic {
   id: string;
   authorId: string;
+  category?: DiscussionCategory;
+  isDailyQuestion?: boolean;
   title: LocalizedText | string;
   prompt: LocalizedText | string;
   sensitivity: SensitivityLevel;
@@ -270,6 +291,7 @@ export interface VibeDemoState {
   notifications: AppNotification[];
   directMessages: DirectMessage[];
   questProgress: Record<string, Record<string, QuestStatus>>;
+  questStepProgress?: Record<string, Record<string, number>>;
   reactions: Record<string, Record<string, ReactionKind>>;
   pollVotes: Record<string, Record<string, string>>;
   postTimestamps: Record<string, number[]>;

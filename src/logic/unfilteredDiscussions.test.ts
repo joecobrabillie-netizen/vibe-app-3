@@ -3,7 +3,15 @@ import assert from 'node:assert/strict';
 import {
   buildReplyNotificationMessage,
   buildThreadedComments,
+  computeDiscussionCounts,
   countActiveComments,
+  DISCUSSION_CATEGORIES,
+  filterAndSortDiscussions,
+  filterDiscussions,
+  getDiscussionCategoryMeta,
+  normalizeDiscussionCategory,
+  normalizeDiscussionCategoryFilter,
+  normalizeDiscussionFilter,
   paginateDiscussions,
   sortDiscussions,
   validateCreateDiscussionInput,
@@ -20,6 +28,8 @@ function makeDiscussion(
     authorName: 'Maya',
     authorUsername: 'maya.studio',
     authorXp: 1200,
+    category: 'general',
+    isDailyQuestion: false,
     title: { fr: 'Sujet', en: 'Topic' },
     prompt: { fr: 'Question ouverte', en: 'Open prompt' },
     sensitivity: 'standard',
@@ -56,6 +66,23 @@ function makeComment(
   };
 }
 
+test('DISCUSSION_CATEGORIES defines all 7 UNFILTERED categories with FR/EN labels', () => {
+  assert.deepEqual(
+    DISCUSSION_CATEGORIES.map((c) => c.id),
+    ['gaming', 'music', 'tech', 'creation', 'society', 'lifestyle', 'general']
+  );
+  assert.equal(getDiscussionCategoryMeta('gaming').label.fr, 'Gaming');
+  assert.equal(getDiscussionCategoryMeta('music').label.fr, 'Musique');
+  assert.equal(getDiscussionCategoryMeta('tech').label.fr, 'Technologie');
+  assert.equal(getDiscussionCategoryMeta('creation').label.fr, 'Création');
+  assert.equal(getDiscussionCategoryMeta('society').label.fr, 'Société');
+  assert.equal(getDiscussionCategoryMeta('lifestyle').label.fr, 'Lifestyle');
+  assert.equal(getDiscussionCategoryMeta('general').label.fr, 'Général');
+  assert.equal(normalizeDiscussionCategory('unknown'), 'general');
+  assert.equal(normalizeDiscussionCategoryFilter('gaming'), 'gaming');
+  assert.equal(normalizeDiscussionCategoryFilter('unknown'), 'all');
+});
+
 test('validateDiscussionCommentInput enforces length, safety, and anti-abuse rules', () => {
   assert.deepEqual(validateDiscussionCommentInput('   '), {
     ok: false,
@@ -89,11 +116,12 @@ test('validateDiscussionCommentInput enforces length, safety, and anti-abuse rul
   }
 });
 
-test('validateCreateDiscussionInput enforces minor sensitivity clamp and field validation', () => {
+test('validateCreateDiscussionInput enforces minor sensitivity clamp, category, and field validation', () => {
   const minorRes = validateCreateDiscussionInput(
     {
       title: 'Créativité sans réseaux',
       prompt: 'Comment gardez-vous votre concentration sans scroll infini ?',
+      category: 'gaming',
       sensitivity: 'mature_18_plus',
     },
     { forceStandardSensitivity: true }
@@ -101,7 +129,26 @@ test('validateCreateDiscussionInput enforces minor sensitivity clamp and field v
   assert.equal(minorRes.ok, true);
   if (minorRes.ok) {
     assert.equal(minorRes.value.sensitivity, 'standard');
+    assert.equal(minorRes.value.category, 'gaming');
   }
+
+  const defaultCat = validateCreateDiscussionInput({
+    title: 'Débat sans catégorie explicite',
+    prompt: 'Est-ce que ce débat retombe bien sur Général ?',
+  });
+  assert.equal(defaultCat.ok, true);
+  if (defaultCat.ok) {
+    assert.equal(defaultCat.value.category, 'general');
+  }
+
+  assert.deepEqual(
+    validateCreateDiscussionInput({
+      title: 'Sujet valide ici',
+      prompt: 'Prompt assez long pour tester la catégorie.',
+      category: 'invalid_cat',
+    }),
+    { ok: false, errorKey: 'invalidCategory' }
+  );
 
   assert.deepEqual(
     validateCreateDiscussionInput({ title: 'Abc', prompt: 'Assez long ici' }),
@@ -109,9 +156,11 @@ test('validateCreateDiscussionInput enforces minor sensitivity clamp and field v
   );
 });
 
-test('sortDiscussions orders correctly by recent, popular, and active', () => {
+test('filterAndSortDiscussions handles all 5 debate filters, legacy aliases, and category filtering', () => {
   const dOldPopular = makeDiscussion({
     id: 'disc_old_pop',
+    category: 'music',
+    isDailyQuestion: false,
     createdAt: '2026-12-01T08:00:00.000Z',
     lastActivityAt: '2026-12-01T09:00:00.000Z',
     reactions: { spark: 20, clap: 10, fire: 5 },
@@ -120,6 +169,8 @@ test('sortDiscussions orders correctly by recent, popular, and active', () => {
   });
   const dNewQuiet = makeDiscussion({
     id: 'disc_new_quiet',
+    category: 'gaming',
+    isDailyQuestion: true,
     createdAt: '2026-12-03T12:00:00.000Z',
     lastActivityAt: '2026-12-03T12:00:00.000Z',
     reactions: { spark: 1, clap: 0, fire: 0 },
@@ -128,6 +179,8 @@ test('sortDiscussions orders correctly by recent, popular, and active', () => {
   });
   const dActive = makeDiscussion({
     id: 'disc_active',
+    category: 'tech',
+    isDailyQuestion: true,
     createdAt: '2026-12-02T10:00:00.000Z',
     lastActivityAt: '2026-12-03T11:00:00.000Z',
     reactions: { spark: 3, clap: 2, fire: 1 },
@@ -137,18 +190,50 @@ test('sortDiscussions orders correctly by recent, popular, and active', () => {
 
   const items = [dOldPopular, dNewQuiet, dActive];
 
+  assert.equal(normalizeDiscussionFilter('popular'), 'trending');
+  assert.equal(normalizeDiscussionFilter('active'), 'most_commented');
+  assert.equal(normalizeDiscussionFilter('unknown'), 'all');
+
+  assert.deepEqual(
+    sortDiscussions(items, 'all').map((d) => d.id),
+    ['disc_new_quiet', 'disc_active', 'disc_old_pop']
+  );
   assert.deepEqual(
     sortDiscussions(items, 'recent').map((d) => d.id),
     ['disc_new_quiet', 'disc_active', 'disc_old_pop']
   );
   assert.deepEqual(
-    sortDiscussions(items, 'popular').map((d) => d.id),
+    sortDiscussions(items, 'trending').map((d) => d.id),
     ['disc_old_pop', 'disc_active', 'disc_new_quiet']
   );
   assert.deepEqual(
-    sortDiscussions(items, 'active').map((d) => d.id),
+    sortDiscussions(items, 'most_commented').map((d) => d.id),
     ['disc_active', 'disc_old_pop', 'disc_new_quiet']
   );
+
+  assert.deepEqual(
+    filterDiscussions(items, { category: 'all', filter: 'daily_question' }).map((d) => d.id),
+    ['disc_new_quiet', 'disc_active']
+  );
+  assert.deepEqual(
+    filterAndSortDiscussions(items, { category: 'music', filter: 'trending' }).map((d) => d.id),
+    ['disc_old_pop']
+  );
+  assert.deepEqual(
+    filterAndSortDiscussions(items, { category: 'tech', filter: 'daily_question' }).map((d) => d.id),
+    ['disc_active']
+  );
+
+  const counts = computeDiscussionCounts(items, {
+    category: 'tech',
+    filter: 'daily_question',
+  });
+  assert.equal(counts.categoryCounts.all, 2);
+  assert.equal(counts.categoryCounts.gaming, 1);
+  assert.equal(counts.categoryCounts.tech, 1);
+  assert.equal(counts.categoryCounts.music, 0);
+  assert.equal(counts.filterCounts.all, 1);
+  assert.equal(counts.filterCounts.daily_question, 1);
 });
 
 test('paginateDiscussions returns expected page slices and hasMore flag', () => {

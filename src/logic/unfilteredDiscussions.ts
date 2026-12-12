@@ -1,9 +1,89 @@
-import type { LocalizedText, ReactionKind, SensitivityLevel } from '../types/vibe';
+import type { DiscussionCategory, LocalizedText, ReactionKind, SensitivityLevel } from '../types/vibe';
 import { sanitizeUserText } from './vibeRules';
 
-export type DiscussionSortMode = 'recent' | 'popular' | 'active';
+export type DiscussionCategoryId = DiscussionCategory;
+export type DiscussionCategoryFilter = 'all' | DiscussionCategoryId;
 
-export const DISCUSSIONS_PAGE_SIZE = 3;
+export type DiscussionFilterMode =
+  | 'all'
+  | 'trending'
+  | 'recent'
+  | 'most_commented'
+  | 'daily_question';
+
+export type DiscussionSortMode = DiscussionFilterMode | 'popular' | 'active';
+
+export interface DiscussionCategoryMeta {
+  id: DiscussionCategoryId;
+  label: LocalizedText;
+  chipActiveClass: string;
+  badgeClass: string;
+}
+
+export const DISCUSSION_CATEGORIES: ReadonlyArray<DiscussionCategoryMeta> = [
+  {
+    id: 'gaming',
+    label: { fr: 'Gaming', en: 'Gaming' },
+    chipActiveClass:
+      'bg-[#D6EEFF] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F] dark:bg-[#1D3549] dark:text-[#CBEAFF] dark:border-[#6EC1FF]/50',
+    badgeClass:
+      'bg-[#D6EEFF] text-[#14141F] border-[#14141F] dark:bg-[#1D3549] dark:text-[#CBEAFF] dark:border-[#6EC1FF]/40',
+  },
+  {
+    id: 'music',
+    label: { fr: 'Musique', en: 'Music' },
+    chipActiveClass:
+      'bg-[#DDF7EF] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F] dark:bg-[#143832] dark:text-[#B9F7E4] dark:border-[#57E6B1]/50',
+    badgeClass:
+      'bg-[#DDF7EF] text-[#14141F] border-[#14141F] dark:bg-[#143832] dark:text-[#B9F7E4] dark:border-[#57E6B1]/40',
+  },
+  {
+    id: 'tech',
+    label: { fr: 'Technologie', en: 'Technology' },
+    chipActiveClass:
+      'bg-[#E9E4FF] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F] dark:bg-[#2A224F] dark:text-[#E2DAFF] dark:border-[#9A7BFF]/50',
+    badgeClass:
+      'bg-[#E9E4FF] text-[#14141F] border-[#14141F] dark:bg-[#2A224F] dark:text-[#E2DAFF] dark:border-[#9A7BFF]/40',
+  },
+  {
+    id: 'creation',
+    label: { fr: 'Création', en: 'Creation' },
+    chipActiveClass:
+      'bg-[#FFE8DA] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F] dark:bg-[#42251A] dark:text-[#FFD6BF] dark:border-[#FF7A59]/50',
+    badgeClass:
+      'bg-[#FFE8DA] text-[#14141F] border-[#14141F] dark:bg-[#42251A] dark:text-[#FFD6BF] dark:border-[#FF7A59]/40',
+  },
+  {
+    id: 'society',
+    label: { fr: 'Société', en: 'Society' },
+    chipActiveClass:
+      'bg-[#FFE4EC] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F] dark:bg-[#3F1C2A] dark:text-[#FFD1DF] dark:border-[#FF6688]/50',
+    badgeClass:
+      'bg-[#FFE4EC] text-[#14141F] border-[#14141F] dark:bg-[#3F1C2A] dark:text-[#FFD1DF] dark:border-[#FF6688]/40',
+  },
+  {
+    id: 'lifestyle',
+    label: { fr: 'Lifestyle', en: 'Lifestyle' },
+    chipActiveClass:
+      'bg-[#FFF2C2] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F] dark:bg-[#3B3114] dark:text-[#FFEAA0] dark:border-[#FFD659]/50',
+    badgeClass:
+      'bg-[#FFF2C2] text-[#14141F] border-[#14141F] dark:bg-[#3B3114] dark:text-[#FFEAA0] dark:border-[#FFD659]/40',
+  },
+  {
+    id: 'general',
+    label: { fr: 'Général', en: 'General' },
+    chipActiveClass:
+      'bg-[#EFECE4] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F] dark:bg-[#252336] dark:text-[#EAE6FA] dark:border-white/35',
+    badgeClass:
+      'bg-[#EFECE4] text-[#14141F] border-[#14141F] dark:bg-[#252336] dark:text-[#EAE6FA] dark:border-white/25',
+  },
+];
+
+const CATEGORY_MAP = new Map<DiscussionCategoryId, DiscussionCategoryMeta>(
+  DISCUSSION_CATEGORIES.map((c) => [c.id, c])
+);
+
+export const DISCUSSIONS_PAGE_SIZE = 6;
 export const MAX_DISCUSSION_COMMENT_LENGTH = 500;
 export const MIN_DISCUSSION_COMMENT_LENGTH = 2;
 export const DISCUSSION_TITLE_MIN_LENGTH = 5;
@@ -40,6 +120,8 @@ export interface ServerDiscussionPayload {
   authorName: string;
   authorUsername: string;
   authorXp: number;
+  category: DiscussionCategoryId;
+  isDailyQuestion: boolean;
   title: LocalizedText;
   prompt: LocalizedText;
   sensitivity: SensitivityLevel;
@@ -73,7 +155,11 @@ export interface DiscussionsPageResponse {
   hasMore: boolean;
   offset: number;
   limit: number;
+  category: DiscussionCategoryFilter;
+  filter: DiscussionFilterMode;
   sort: DiscussionSortMode;
+  categoryCounts: Record<DiscussionCategoryFilter, number>;
+  filterCounts: Record<DiscussionFilterMode, number>;
   notifications: ServerNotificationPayload[];
 }
 
@@ -86,14 +172,49 @@ export type DiscussionValidationErrorKey =
   | 'titleTooShort'
   | 'titleTooLong'
   | 'promptTooShort'
-  | 'promptTooLong';
+  | 'promptTooLong'
+  | 'invalidCategory';
 
-export function isValidDiscussionSort(value: unknown): value is DiscussionSortMode {
-  return value === 'recent' || value === 'popular' || value === 'active';
+export function isValidDiscussionCategory(value: unknown): value is DiscussionCategoryId {
+  return typeof value === 'string' && CATEGORY_MAP.has(value as DiscussionCategoryId);
 }
 
-export function normalizeDiscussionSort(value: unknown): DiscussionSortMode {
-  return isValidDiscussionSort(value) ? value : 'recent';
+export function normalizeDiscussionCategory(value: unknown): DiscussionCategoryId {
+  return isValidDiscussionCategory(value) ? value : 'general';
+}
+
+export function normalizeDiscussionCategoryFilter(value: unknown): DiscussionCategoryFilter {
+  if (value === 'all') return 'all';
+  return isValidDiscussionCategory(value) ? value : 'all';
+}
+
+export function getDiscussionCategoryMeta(category: unknown): DiscussionCategoryMeta {
+  return CATEGORY_MAP.get(normalizeDiscussionCategory(category))!;
+}
+
+export function isValidDiscussionFilter(value: unknown): value is DiscussionFilterMode {
+  return (
+    value === 'all' ||
+    value === 'trending' ||
+    value === 'recent' ||
+    value === 'most_commented' ||
+    value === 'daily_question'
+  );
+}
+
+export function normalizeDiscussionFilter(value: unknown): DiscussionFilterMode {
+  if (isValidDiscussionFilter(value)) return value;
+  if (value === 'popular') return 'trending';
+  if (value === 'active') return 'most_commented';
+  return 'all';
+}
+
+export function isValidDiscussionSort(value: unknown): value is DiscussionSortMode {
+  return isValidDiscussionFilter(value) || value === 'popular' || value === 'active';
+}
+
+export function normalizeDiscussionSort(value: unknown): DiscussionFilterMode {
+  return normalizeDiscussionFilter(value);
 }
 
 export function isValidReactionKind(value: unknown): value is ReactionKind {
@@ -128,6 +249,7 @@ export function validateCreateDiscussionInput(
   input: {
     title: unknown;
     prompt: unknown;
+    category?: unknown;
     sensitivity?: unknown;
   },
   options?: { forceStandardSensitivity?: boolean }
@@ -137,6 +259,7 @@ export function validateCreateDiscussionInput(
       value: {
         title: string;
         prompt: string;
+        category: DiscussionCategoryId;
         sensitivity: SensitivityLevel;
       };
     }
@@ -166,6 +289,14 @@ export function validateCreateDiscussionInput(
     return { ok: false, errorKey: 'abusiveContent' };
   }
 
+  let category: DiscussionCategoryId = 'general';
+  if (input.category !== undefined && input.category !== null && input.category !== '') {
+    if (!isValidDiscussionCategory(input.category)) {
+      return { ok: false, errorKey: 'invalidCategory' };
+    }
+    category = input.category;
+  }
+
   const requestedSensitivity: SensitivityLevel =
     input.sensitivity === 'mature_18_plus' ? 'mature_18_plus' : 'standard';
 
@@ -174,6 +305,7 @@ export function validateCreateDiscussionInput(
     value: {
       title,
       prompt,
+      category,
       sensitivity: options?.forceStandardSensitivity ? 'standard' : requestedSensitivity,
     },
   };
@@ -187,25 +319,52 @@ export function sumReactions(reactions: Record<ReactionKind, number>): number {
   );
 }
 
+export function computeDiscussionTrendingScore(
+  item: Pick<ServerDiscussionPayload, 'reactions' | 'followersCount' | 'replyCount'>
+): number {
+  return sumReactions(item.reactions) * 2 + item.followersCount * 2 + item.replyCount;
+}
+
+export function filterDiscussions<
+  T extends Pick<ServerDiscussionPayload, 'category' | 'isDailyQuestion'>,
+>(
+  items: readonly T[],
+  params: { category?: DiscussionCategoryFilter; filter?: DiscussionSortMode }
+): T[] {
+  const category = normalizeDiscussionCategoryFilter(params.category);
+  const filter = normalizeDiscussionFilter(params.filter);
+
+  return items.filter((item) => {
+    if (category !== 'all' && item.category !== category) {
+      return false;
+    }
+    if (filter === 'daily_question' && !item.isDailyQuestion) {
+      return false;
+    }
+    return true;
+  });
+}
+
 export function sortDiscussions<
   T extends Pick<
     ServerDiscussionPayload,
     'id' | 'reactions' | 'replyCount' | 'followersCount' | 'lastActivityAt' | 'createdAt'
   >,
 >(items: readonly T[], sortMode: DiscussionSortMode): T[] {
+  const mode = normalizeDiscussionFilter(sortMode);
   const copy = [...items];
   copy.sort((a, b) => {
     const aCreated = Date.parse(a.createdAt) || 0;
     const bCreated = Date.parse(b.createdAt) || 0;
 
-    if (sortMode === 'popular') {
-      const aScore = sumReactions(a.reactions) * 2 + a.followersCount * 2 + a.replyCount;
-      const bScore = sumReactions(b.reactions) * 2 + b.followersCount * 2 + b.replyCount;
+    if (mode === 'trending') {
+      const aScore = computeDiscussionTrendingScore(a);
+      const bScore = computeDiscussionTrendingScore(b);
       if (bScore !== aScore) return bScore - aScore;
       return bCreated - aCreated;
     }
 
-    if (sortMode === 'active') {
+    if (mode === 'most_commented') {
       if (b.replyCount !== a.replyCount) return b.replyCount - a.replyCount;
       const aAct = Date.parse(a.lastActivityAt) || aCreated;
       const bAct = Date.parse(b.lastActivityAt) || bCreated;
@@ -216,6 +375,72 @@ export function sortDiscussions<
     return bCreated - aCreated;
   });
   return copy;
+}
+
+export function filterAndSortDiscussions<
+  T extends Pick<
+    ServerDiscussionPayload,
+    | 'id'
+    | 'category'
+    | 'isDailyQuestion'
+    | 'reactions'
+    | 'replyCount'
+    | 'followersCount'
+    | 'lastActivityAt'
+    | 'createdAt'
+  >,
+>(
+  items: readonly T[],
+  params: { category?: DiscussionCategoryFilter; filter?: DiscussionSortMode }
+): T[] {
+  const filtered = filterDiscussions(items, params);
+  return sortDiscussions(filtered, params.filter ?? 'all');
+}
+
+export function computeDiscussionCounts<
+  T extends Pick<ServerDiscussionPayload, 'category' | 'isDailyQuestion'>,
+>(
+  items: readonly T[],
+  params: { category: DiscussionCategoryFilter; filter: DiscussionFilterMode }
+): {
+  categoryCounts: Record<DiscussionCategoryFilter, number>;
+  filterCounts: Record<DiscussionFilterMode, number>;
+} {
+  const categoryPool =
+    params.filter === 'daily_question' ? items.filter((d) => d.isDailyQuestion) : items;
+
+  const categoryCounts: Record<DiscussionCategoryFilter, number> = {
+    all: categoryPool.length,
+    gaming: 0,
+    music: 0,
+    tech: 0,
+    creation: 0,
+    society: 0,
+    lifestyle: 0,
+    general: 0,
+  };
+  for (const item of categoryPool) {
+    const cat = normalizeDiscussionCategory(item.category);
+    categoryCounts[cat] += 1;
+  }
+
+  const filterPool =
+    params.category === 'all' ? items : items.filter((d) => d.category === params.category);
+
+  let dailyCount = 0;
+  for (const item of filterPool) {
+    if (item.isDailyQuestion) dailyCount += 1;
+  }
+
+  const filterCounts: Record<DiscussionFilterMode, number> = {
+    all: filterPool.length,
+    trending: filterPool.length,
+    recent: filterPool.length,
+    most_commented: filterPool.length,
+    daily_question: dailyCount,
+  };
+
+  return { categoryCounts, filterCounts };
 }
 
 export function paginateDiscussions<T>(

@@ -16,7 +16,6 @@ import {
   calculateCappedPostXp,
   getAgeGroup,
   getDayKey,
-  getQuestXpReward,
   hasSharedCommunity,
   makeId,
   VIBEUR_CERTIFICATION_XP,
@@ -62,7 +61,40 @@ import {
   fetchDbNotifications,
   markDbNotificationsRead,
 } from '../services/discussionsApi';
-import type { ServerNotificationPayload } from '../logic/unfilteredDiscussions';
+import {
+  advanceSidequestStepInDbApi,
+  completeSidequestInDbApi,
+  createCollectiveQuestInDbApi,
+  createSidequestInDbApi,
+  fetchSidequestsSnapshot,
+  inviteCollectiveMembersInDbApi,
+  joinCollectiveTeamInDbApi,
+  joinSidequestInDbApi,
+  postCollectiveMessageInDbApi,
+  respondCollectiveInviteInDbApi,
+  submitCollectiveContributionInDbApi,
+  validateCollectiveQuestInDbApi,
+} from '../services/sidequestsApi';
+import {
+  validateCreateCollectiveQuestInput,
+  type CollectiveProofType,
+  type CollectiveTeamInvite,
+  type CollectiveTeamSummary,
+  type CommunityMemberCandidate,
+  type CreateCollectiveQuestErrorKey,
+  type CreateCollectiveQuestInput,
+} from '../logic/collectiveQuests';
+import {
+  isQuestExpired,
+  validateCreateSidequestInput,
+  type CreateSidequestErrorKey,
+  type CreateSidequestInput,
+  type SidequestsSnapshotResponse,
+} from '../logic/sidequests';
+import type {
+  DiscussionCategoryId,
+  ServerNotificationPayload,
+} from '../logic/unfilteredDiscussions';
 import {
   canUserVoteOnPoll,
   validateCreatePollInput,
@@ -106,8 +138,6 @@ import {
   PillarId,
   PostAttachments,
   Profile,
-  QuestDifficulty,
-  QuestScope,
   QuestStatus,
   ReactionKind,
   ReportReason,
@@ -155,6 +185,7 @@ export interface VibeContextValue {
   state: VibeDemoState;
   currentUser: Profile;
   userQuestProgress: Record<string, QuestStatus>;
+  userQuestSteps: Record<string, number>;
   userReactions: Record<string, ReactionKind>;
   userPollVotes: Record<string, string>;
   pendingReportsCount: number;
@@ -219,15 +250,35 @@ export interface VibeContextValue {
   grantDemoXp: (amount: number) => void;
   vibeurCelebrationOpen: boolean;
   dismissVibeurCelebration: () => void;
-  joinQuest: (questId: string) => void;
-  completeQuest: (questId: string) => void;
-  createQuest: (input: {
-    title: string;
-    description: string;
-    scope: QuestScope;
-    difficulty: QuestDifficulty;
-    category: string;
-  }) => void;
+  joinQuest: (questId: string) => Promise<{ ok: boolean }>;
+  advanceQuestStep: (questId: string, delta?: number) => Promise<{ ok: boolean }>;
+  completeQuest: (questId: string) => Promise<{ ok: boolean }>;
+  createQuest: (input: CreateSidequestInput) => Promise<{ ok: boolean; errorKey?: CreateSidequestErrorKey }>;
+  collectiveTeamsByQuestId: Record<string, CollectiveTeamSummary>;
+  myPendingInvites: CollectiveTeamInvite[];
+  communityDirectory: CommunityMemberCandidate[];
+  createCollectiveQuest: (
+    input: CreateCollectiveQuestInput
+  ) => Promise<{ ok: boolean; questId?: string; errorKey?: CreateCollectiveQuestErrorKey }>;
+  joinCollectiveTeam: (questId: string) => Promise<{ ok: boolean }>;
+  inviteCollectiveMembers: (questId: string, targetIds: string[]) => Promise<{ ok: boolean }>;
+  respondCollectiveInvite: (
+    inviteId: string,
+    action: 'accept' | 'decline'
+  ) => Promise<{ ok: boolean }>;
+  submitCollectiveContribution: (input: {
+    questId: string;
+    proofType: CollectiveProofType;
+    proofSummary: string;
+    stepsDelta?: number;
+  }) => Promise<{ ok: boolean; errorKey?: string }>;
+  postCollectiveMessage: (
+    questId: string,
+    body: string
+  ) => Promise<{ ok: boolean; errorKey?: string }>;
+  validateCollectiveQuest: (
+    questId: string
+  ) => Promise<{ ok: boolean; rewardedCount?: number }>;
   toggleCommunityMembership: (communityId: string) => void;
   createPost: (
     body: string,
@@ -255,7 +306,8 @@ export interface VibeContextValue {
   createDiscussion: (
     title: string,
     prompt: string,
-    sensitivity: SensitivityLevel
+    sensitivity: SensitivityLevel,
+    category?: DiscussionCategoryId
   ) => Promise<{ ok: boolean; errorKey?: 'unsafeContactInfo' }>;
   discussionsRefreshKey: number;
   triggerDiscussionsRefresh: () => void;
@@ -324,6 +376,11 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   const [submittingPollId, setSubmittingPollId] = useState<string | null>(null);
   const [pollVoteErrors, setPollVoteErrors] = useState<Record<string, string | null>>({});
   const [discussionsRefreshKey, setDiscussionsRefreshKey] = useState(0);
+  const [collectiveTeamsByQuestId, setCollectiveTeamsByQuestId] = useState<
+    Record<string, CollectiveTeamSummary>
+  >({});
+  const [myPendingInvites, setMyPendingInvites] = useState<CollectiveTeamInvite[]>([]);
+  const [communityDirectory, setCommunityDirectory] = useState<CommunityMemberCandidate[]>([]);
 
   const cloudSnapshotRef = useRef<CloudSyncSnapshot | null>(null);
 
@@ -443,6 +500,43 @@ export function VibeProvider({ children }: { children: ReactNode }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady, authStatus, firebaseUser?.uid, needsCloudOnboarding, store.currentUser.id]);
+
+  // Hydrate SIDEQUEST missions & per-user step progression from PostgreSQL
+  useEffect(() => {
+    if (!authReady || authStatus === 'welcome') return;
+    const isGuest = authStatus === 'guest';
+    const activeFirebaseUser = !isGuest && firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+    const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+    let cancelled = false;
+
+    const refreshSidequests = async () => {
+      const snap = await fetchSidequestsSnapshot({
+        firebaseUser: activeFirebaseUser,
+        profileId: activeProfileId,
+        isGuest,
+      });
+      if (cancelled || !snap) return;
+      store.hydrateSidequests(activeProfileId, snap);
+      setCollectiveTeamsByQuestId(snap.collectiveTeamsByQuestId ?? {});
+      setMyPendingInvites(snap.myPendingInvites ?? []);
+      setCommunityDirectory(snap.communityDirectory ?? []);
+    };
+
+    void refreshSidequests();
+
+    const handleFocus = () => {
+      if (activePillar === 'sidequest') {
+        void refreshSidequests();
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', handleFocus);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady, authStatus, firebaseUser?.uid, needsCloudOnboarding, store.currentUser.id, activePillar]);
 
   // Hydrate server-enforced safety settings & blocked users from PostgreSQL
   useEffect(() => {
@@ -905,52 +999,484 @@ export function VibeProvider({ children }: { children: ReactNode }) {
     [reactToTarget]
   );
 
+  const completingQuestIdsRef = useRef<Set<string>>(new Set());
+
   const createQuest = useCallback(
-    (input: {
-      title: string;
-      description: string;
-      scope: QuestScope;
-      difficulty: QuestDifficulty;
-      category: string;
-    }) => {
+    async (
+      input: CreateSidequestInput
+    ): Promise<{ ok: boolean; errorKey?: CreateSidequestErrorKey }> => {
+      const validation = validateCreateSidequestInput(input);
+      if (!validation.ok) {
+        return { ok: false, errorKey: validation.errorKey };
+      }
+
+      const isGuest = authStatus === 'guest';
+      const activeFirebaseUser = !isGuest && firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+
+      if (!isGuest) {
+        const res = await createSidequestInDbApi({
+          firebaseUser: activeFirebaseUser,
+          profileId: activeProfileId,
+          input,
+        });
+        if (res.ok && res.snapshot) {
+          store.hydrateSidequests(activeProfileId, res.snapshot);
+          if (activeFirebaseUser && res.questId) {
+            void cloudCreateQuest(activeFirebaseUser.uid, res.questId, {
+              title: validation.sanitized.title,
+              description: validation.sanitized.description,
+              scope: validation.sanitized.scope,
+              difficulty: validation.sanitized.difficulty,
+              category: validation.sanitized.category,
+              xpReward: validation.sanitized.xpReward,
+            });
+            void cloudUpdateQuestProgress(activeFirebaseUser.uid, res.questId, 'joined', false);
+          }
+          return { ok: true };
+        }
+      }
+
       const questId = makeId('quest');
-      store.createQuest({ ...input, id: questId });
-      if (firebaseUser && !needsCloudOnboarding) {
-        const xpReward = getQuestXpReward(input.scope, input.difficulty);
-        void cloudCreateQuest(firebaseUser.uid, questId, { ...input, xpReward });
-        void cloudUpdateQuestProgress(firebaseUser.uid, questId, 'joined', false);
+      store.createQuest({
+        id: questId,
+        title: validation.sanitized.title,
+        description: validation.sanitized.description,
+        detailedDescription: validation.sanitized.detailedDescription,
+        scope: validation.sanitized.scope,
+        difficulty: validation.sanitized.difficulty,
+        category: validation.sanitized.category,
+        durationLabel: validation.sanitized.durationLabel,
+        expiresAt: validation.sanitized.expiresAt,
+        objectiveLabel: validation.sanitized.objectiveLabel,
+        targetSteps: validation.sanitized.targetSteps,
+        conditions: validation.sanitized.conditions,
+      });
+      if (activeFirebaseUser) {
+        void cloudCreateQuest(activeFirebaseUser.uid, questId, {
+          title: validation.sanitized.title,
+          description: validation.sanitized.description,
+          scope: validation.sanitized.scope,
+          difficulty: validation.sanitized.difficulty,
+          category: validation.sanitized.category,
+          xpReward: validation.sanitized.xpReward,
+        });
+        void cloudUpdateQuestProgress(activeFirebaseUser.uid, questId, 'joined', false);
+      }
+      return { ok: true };
+    },
+    [store, authStatus, firebaseUser, needsCloudOnboarding]
+  );
+
+  const applySidequestsSnapshot = useCallback(
+    (profileId: string, snap: SidequestsSnapshotResponse) => {
+      store.hydrateSidequests(profileId, snap);
+      if (snap.collectiveTeamsByQuestId !== undefined) {
+        setCollectiveTeamsByQuestId(snap.collectiveTeamsByQuestId);
+      }
+      if (snap.myPendingInvites !== undefined) {
+        setMyPendingInvites(snap.myPendingInvites);
+      }
+      if (snap.communityDirectory !== undefined) {
+        setCommunityDirectory(snap.communityDirectory);
       }
     },
-    [store, firebaseUser, needsCloudOnboarding]
+    [store]
+  );
+
+  const validatingCollectiveIdsRef = useRef<Set<string>>(new Set());
+
+  const createCollectiveQuest = useCallback(
+    async (
+      input: CreateCollectiveQuestInput
+    ): Promise<{ ok: boolean; questId?: string; errorKey?: CreateCollectiveQuestErrorKey }> => {
+      const check = validateCreateCollectiveQuestInput(input);
+      if (!check.ok) {
+        return { ok: false, errorKey: check.errorKey };
+      }
+      if (authStatus === 'guest') {
+        showToast(t.unfiltered.signInToInteract);
+        return { ok: false };
+      }
+      const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+      const res = await createCollectiveQuestInDbApi({
+        firebaseUser: activeFirebaseUser,
+        profileId: activeProfileId,
+        input,
+      });
+      if (!res.ok || !res.snapshot) {
+        return {
+          ok: false,
+          errorKey: (res.error as CreateCollectiveQuestErrorKey | undefined) ?? undefined,
+        };
+      }
+      applySidequestsSnapshot(activeProfileId, res.snapshot);
+      return { ok: true, questId: res.questId };
+    },
+    [authStatus, firebaseUser, needsCloudOnboarding, store.currentUser.id, applySidequestsSnapshot, showToast, t.unfiltered.signInToInteract]
+  );
+
+  const joinCollectiveTeam = useCallback(
+    async (questId: string): Promise<{ ok: boolean }> => {
+      if (authStatus === 'guest') {
+        showToast(t.unfiltered.signInToInteract);
+        return { ok: false };
+      }
+      const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+      const res = await joinCollectiveTeamInDbApi({
+        firebaseUser: activeFirebaseUser,
+        profileId: activeProfileId,
+        questId,
+      });
+      if (!res.ok) {
+        if (res.error === 'team_full') {
+          showToast(t.sidequest.collective.teamFullError);
+        } else if (res.error === 'quest_expired') {
+          showToast(t.sidequest.expiredHint);
+        } else if (res.error === 'rewards_already_distributed') {
+          showToast(t.sidequest.collective.rewardsAlreadyLocked);
+        }
+        return { ok: false };
+      }
+      if (res.snapshot) {
+        applySidequestsSnapshot(activeProfileId, res.snapshot);
+      }
+      showToast(t.sidequest.collective.teamJoinedToast);
+      return { ok: true };
+    },
+    [authStatus, firebaseUser, needsCloudOnboarding, store.currentUser.id, applySidequestsSnapshot, showToast, t.unfiltered.signInToInteract, t.sidequest]
+  );
+
+  const inviteCollectiveMembers = useCallback(
+    async (questId: string, targetIds: string[]): Promise<{ ok: boolean }> => {
+      if (authStatus === 'guest') {
+        showToast(t.unfiltered.signInToInteract);
+        return { ok: false };
+      }
+      const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+      const res = await inviteCollectiveMembersInDbApi({
+        firebaseUser: activeFirebaseUser,
+        profileId: activeProfileId,
+        questId,
+        targetIds,
+      });
+      if (!res.ok) {
+        return { ok: false };
+      }
+      if (res.snapshot) {
+        applySidequestsSnapshot(activeProfileId, res.snapshot);
+      }
+      showToast(t.sidequest.collective.inviteSentToast);
+      return { ok: true };
+    },
+    [authStatus, firebaseUser, needsCloudOnboarding, store.currentUser.id, applySidequestsSnapshot, showToast, t.unfiltered.signInToInteract, t.sidequest.collective.inviteSentToast]
+  );
+
+  const respondCollectiveInvite = useCallback(
+    async (inviteId: string, action: 'accept' | 'decline'): Promise<{ ok: boolean }> => {
+      if (authStatus === 'guest') {
+        showToast(t.unfiltered.signInToInteract);
+        return { ok: false };
+      }
+      const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+      const res = await respondCollectiveInviteInDbApi({
+        firebaseUser: activeFirebaseUser,
+        profileId: activeProfileId,
+        inviteId,
+        action,
+      });
+      if (!res.ok) {
+        if (res.error === 'team_full') {
+          showToast(t.sidequest.collective.teamFullError);
+        }
+        return { ok: false };
+      }
+      if (res.snapshot) {
+        applySidequestsSnapshot(activeProfileId, res.snapshot);
+      }
+      showToast(
+        action === 'accept'
+          ? t.sidequest.collective.inviteAcceptedToast
+          : t.sidequest.collective.inviteDeclinedToast
+      );
+      return { ok: true };
+    },
+    [authStatus, firebaseUser, needsCloudOnboarding, store.currentUser.id, applySidequestsSnapshot, showToast, t.unfiltered.signInToInteract, t.sidequest.collective]
+  );
+
+  const submitCollectiveContribution = useCallback(
+    async (input: {
+      questId: string;
+      proofType: CollectiveProofType;
+      proofSummary: string;
+      stepsDelta?: number;
+    }): Promise<{ ok: boolean; errorKey?: string }> => {
+      if (authStatus === 'guest') {
+        showToast(t.unfiltered.signInToInteract);
+        return { ok: false };
+      }
+      const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+      const res = await submitCollectiveContributionInDbApi({
+        firebaseUser: activeFirebaseUser,
+        profileId: activeProfileId,
+        questId: input.questId,
+        proofType: input.proofType,
+        proofSummary: input.proofSummary,
+        stepsDelta: input.stepsDelta ?? 1,
+      });
+      if (!res.ok) {
+        return { ok: false, errorKey: res.error };
+      }
+      if (res.snapshot) {
+        applySidequestsSnapshot(activeProfileId, res.snapshot);
+      }
+      showToast(t.sidequest.collective.contributionAddedToast);
+      return { ok: true };
+    },
+    [authStatus, firebaseUser, needsCloudOnboarding, store.currentUser.id, applySidequestsSnapshot, showToast, t.unfiltered.signInToInteract, t.sidequest.collective.contributionAddedToast]
+  );
+
+  const postCollectiveMessage = useCallback(
+    async (questId: string, body: string): Promise<{ ok: boolean; errorKey?: string }> => {
+      if (authStatus === 'guest') {
+        showToast(t.unfiltered.signInToInteract);
+        return { ok: false };
+      }
+      const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+      const res = await postCollectiveMessageInDbApi({
+        firebaseUser: activeFirebaseUser,
+        profileId: activeProfileId,
+        questId,
+        body,
+      });
+      if (!res.ok) {
+        return { ok: false, errorKey: res.error };
+      }
+      if (res.snapshot) {
+        applySidequestsSnapshot(activeProfileId, res.snapshot);
+      }
+      return { ok: true };
+    },
+    [authStatus, firebaseUser, needsCloudOnboarding, store.currentUser.id, applySidequestsSnapshot, showToast, t.unfiltered.signInToInteract]
+  );
+
+  const validateCollectiveQuest = useCallback(
+    async (questId: string): Promise<{ ok: boolean; rewardedCount?: number }> => {
+      if (validatingCollectiveIdsRef.current.has(questId)) {
+        return { ok: false };
+      }
+      if (authStatus === 'guest') {
+        showToast(t.unfiltered.signInToInteract);
+        return { ok: false };
+      }
+      const quest = store.state.quests.find((q) => q.id === questId);
+      validatingCollectiveIdsRef.current.add(questId);
+      try {
+        const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+        const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+        const res = await validateCollectiveQuestInDbApi({
+          firebaseUser: activeFirebaseUser,
+          profileId: activeProfileId,
+          questId,
+        });
+        if (!res.ok) {
+          if (res.error === 'rewards_already_distributed') {
+            showToast(t.sidequest.collective.rewardsAlreadyLocked);
+          } else if (res.error === 'objective_incomplete') {
+            showToast(t.sidequest.collective.objectiveIncompleteLock);
+          } else if (res.error === 'no_verified_contributions') {
+            showToast(t.sidequest.collective.noVerifiedContributorsLock);
+          } else if (res.error === 'quest_expired') {
+            showToast(t.sidequest.expiredHint);
+          }
+          const fresh = await fetchSidequestsSnapshot({
+            firebaseUser: activeFirebaseUser,
+            profileId: activeProfileId,
+            isGuest: false,
+          });
+          if (fresh) {
+            applySidequestsSnapshot(activeProfileId, fresh);
+          }
+          return { ok: false };
+        }
+
+        if (res.snapshot) {
+          applySidequestsSnapshot(activeProfileId, res.snapshot);
+        }
+        if (res.progression) {
+          setXpHistory(res.progression.xpHistory);
+          setCompletedQuestsHistory(res.progression.completedQuests);
+          store.hydrateProgressionState(
+            activeProfileId,
+            res.progression.completedQuests.map((q) => q.questId),
+            res.progression.totalRecordedXp
+          );
+          if (activeFirebaseUser && quest) {
+            void cloudAwardUserXp(activeFirebaseUser.uid, store.currentUser.xp + quest.xpReward);
+          }
+        }
+        showToast(t.sidequest.collective.rewardsDistributedToast);
+        return { ok: true, rewardedCount: res.rewardedCount };
+      } finally {
+        validatingCollectiveIdsRef.current.delete(questId);
+      }
+    },
+    [authStatus, firebaseUser, needsCloudOnboarding, store, applySidequestsSnapshot, showToast, t.unfiltered.signInToInteract, t.sidequest]
   );
 
   const joinQuest = useCallback(
-    (questId: string) => {
+    async (questId: string): Promise<{ ok: boolean }> => {
       const quest = store.state.quests.find((q) => q.id === questId);
+      if (!quest) return { ok: false };
+      const activeProfileId =
+        firebaseUser && !needsCloudOnboarding ? firebaseUser.uid : store.currentUser.id;
       const currentStatus = store.state.questProgress[store.currentUser.id]?.[questId] ?? 'open';
+      if (currentStatus === 'completed') {
+        showToast(t.sidequest.alreadyCompletedHint);
+        return { ok: false };
+      }
+      if (isQuestExpired(quest.expiresAt)) {
+        showToast(t.sidequest.expiredHint);
+        return { ok: false };
+      }
+      if (currentStatus === 'joined') return { ok: true };
+
       store.joinQuest(questId);
-      if (quest && currentStatus === 'open' && firebaseUser && !needsCloudOnboarding) {
+      const isGuest = authStatus === 'guest';
+      const activeFirebaseUser = !isGuest && firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      if (!isGuest) {
+        const res = await joinSidequestInDbApi({
+          firebaseUser: activeFirebaseUser,
+          profileId: activeProfileId,
+          questId,
+        });
+        if (res.ok && res.snapshot) {
+          store.hydrateSidequests(activeProfileId, res.snapshot);
+        }
+      }
+      if (activeFirebaseUser) {
         const inCloud = Boolean(cloudSnapshotRef.current?.cloudQuestIds.has(questId));
         void cloudUpdateQuestProgress(
-          firebaseUser.uid,
+          activeFirebaseUser.uid,
           questId,
           'joined',
           inCloud,
           quest.participantsCount + 1
         );
       }
+      return { ok: true };
     },
-    [store, firebaseUser, needsCloudOnboarding]
+    [store, authStatus, firebaseUser, needsCloudOnboarding, showToast, t.sidequest]
+  );
+
+  const advanceQuestStep = useCallback(
+    async (questId: string, delta: number = 1): Promise<{ ok: boolean }> => {
+      const quest = store.state.quests.find((q) => q.id === questId);
+      if (!quest) return { ok: false };
+      const activeProfileId =
+        firebaseUser && !needsCloudOnboarding ? firebaseUser.uid : store.currentUser.id;
+      const currentStatus = store.state.questProgress[store.currentUser.id]?.[questId] ?? 'open';
+      if (currentStatus === 'completed') {
+        showToast(t.sidequest.alreadyCompletedHint);
+        return { ok: false };
+      }
+      if (isQuestExpired(quest.expiresAt)) {
+        showToast(t.sidequest.expiredHint);
+        return { ok: false };
+      }
+
+      store.advanceQuestStep(questId, delta);
+      const isGuest = authStatus === 'guest';
+      const activeFirebaseUser = !isGuest && firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      if (!isGuest) {
+        const res = await advanceSidequestStepInDbApi({
+          firebaseUser: activeFirebaseUser,
+          profileId: activeProfileId,
+          questId,
+          delta,
+        });
+        if (res.ok && res.snapshot) {
+          store.hydrateSidequests(activeProfileId, res.snapshot);
+        }
+      }
+      return { ok: true };
+    },
+    [store, authStatus, firebaseUser, needsCloudOnboarding, showToast, t.sidequest]
   );
 
   const completeQuest = useCallback(
-    (questId: string) => {
+    async (questId: string): Promise<{ ok: boolean }> => {
+      if (completingQuestIdsRef.current.has(questId)) {
+        return { ok: false };
+      }
       const quest = store.state.quests.find((q) => q.id === questId);
+      if (!quest) return { ok: false };
       const currentStatus = store.state.questProgress[store.currentUser.id]?.[questId] ?? 'open';
-      store.completeQuest(questId);
-      if (quest && currentStatus !== 'completed') {
-        const isAuthed = Boolean(firebaseUser && !needsCloudOnboarding);
-        const targetId = isAuthed && firebaseUser ? firebaseUser.uid : store.currentUser.id;
+      if (currentStatus === 'completed') {
+        showToast(t.sidequest.alreadyCompletedHint);
+        return { ok: false };
+      }
+      if (isQuestExpired(quest.expiresAt)) {
+        showToast(t.sidequest.expiredHint);
+        return { ok: false };
+      }
+      const targetSteps = Math.max(1, Math.floor(quest.targetSteps ?? 1));
+      const currentStep = store.state.questStepProgress?.[store.currentUser.id]?.[questId] ?? 0;
+      if (targetSteps > 1 && currentStep < targetSteps) {
+        showToast(t.sidequest.objectiveIncompleteHint);
+        return { ok: false };
+      }
+
+      completingQuestIdsRef.current.add(questId);
+      try {
+        const isGuest = authStatus === 'guest';
+        const isAuthed = Boolean(!isGuest && firebaseUser && !needsCloudOnboarding);
+        const activeFirebaseUser = isAuthed && firebaseUser ? firebaseUser : null;
+        const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+
+        if (!isGuest) {
+          const res = await completeSidequestInDbApi({
+            firebaseUser: activeFirebaseUser,
+            profileId: activeProfileId,
+            questId,
+          });
+          if (!res.ok) {
+            if (res.error === 'already_completed') {
+              showToast(t.sidequest.alreadyCompletedHint);
+              const fresh = await fetchSidequestsSnapshot({
+                firebaseUser: activeFirebaseUser,
+                profileId: activeProfileId,
+                isGuest: false,
+              });
+              if (fresh) {
+                store.hydrateSidequests(activeProfileId, fresh);
+              }
+            } else if (res.error === 'quest_expired') {
+              showToast(t.sidequest.expiredHint);
+            } else if (res.error === 'objective_incomplete') {
+              showToast(t.sidequest.objectiveIncompleteHint);
+            }
+            return { ok: false };
+          }
+
+          store.completeQuest(questId);
+          if (res.snapshot) {
+            store.hydrateSidequests(activeProfileId, res.snapshot);
+          }
+          if (res.progression) {
+            setXpHistory(res.progression.xpHistory);
+            setCompletedQuestsHistory(res.progression.completedQuests);
+          }
+        } else {
+          store.completeQuest(questId);
+        }
+
         const titleFr = typeof quest.title === 'string' ? quest.title : quest.title.fr;
         const titleEn = typeof quest.title === 'string' ? quest.title : quest.title.en;
         const nowIso = new Date().toISOString();
@@ -983,34 +1509,12 @@ export function VibeProvider({ children }: { children: ReactNode }) {
           ...prev.filter((q) => q.questId !== quest.id),
         ]);
 
-        void recordXpEventInDb(
-          targetId,
-          {
-            actionType: 'quest_completed',
-            sourceId: quest.id,
-            labelFr: titleFr,
-            labelEn: titleEn,
-            xpAmount: quest.xpReward,
-            questMeta: {
-              scope: quest.scope,
-              difficulty: quest.difficulty,
-              category: quest.category,
-            },
-          },
-          isAuthed
-        ).then((snap) => {
-          if (snap) {
-            setXpHistory(snap.xpHistory);
-            setCompletedQuestsHistory(snap.completedQuests);
-          }
-        });
-
-        if (isAuthed && firebaseUser) {
+        if (activeFirebaseUser) {
           const inCloud = Boolean(cloudSnapshotRef.current?.cloudQuestIds.has(questId));
           const nextParticipants =
             currentStatus === 'open' ? quest.participantsCount + 1 : undefined;
           void cloudUpdateQuestProgress(
-            firebaseUser.uid,
+            activeFirebaseUser.uid,
             questId,
             'completed',
             inCloud,
@@ -1018,19 +1522,23 @@ export function VibeProvider({ children }: { children: ReactNode }) {
             store.currentUser.xp + quest.xpReward
           );
         }
+        return { ok: true };
+      } finally {
+        completingQuestIdsRef.current.delete(questId);
       }
     },
-    [store, firebaseUser, needsCloudOnboarding]
+    [store, authStatus, firebaseUser, needsCloudOnboarding, showToast, t.sidequest]
   );
 
   const createDiscussion = useCallback(
     async (
       title: string,
       prompt: string,
-      sensitivity: SensitivityLevel
+      sensitivity: SensitivityLevel,
+      category: DiscussionCategoryId = 'general'
     ): Promise<{ ok: boolean; errorKey?: 'unsafeContactInfo' }> => {
       const discId = makeId('disc');
-      const res = store.createDiscussion(title, prompt, sensitivity, discId);
+      const res = store.createDiscussion(title, prompt, sensitivity, discId, category);
       if (!res.ok) return res;
 
       const isGuest = authStatus === 'guest';
@@ -1044,6 +1552,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
           profileId: activeProfileId,
           title,
           prompt,
+          category,
           sensitivity: isMinor ? 'standard' : sensitivity,
         });
         triggerDiscussionsRefresh();
@@ -1677,6 +2186,10 @@ export function VibeProvider({ children }: { children: ReactNode }) {
     () => store.state.questProgress[store.currentUser.id] ?? {},
     [store.state.questProgress, store.currentUser.id]
   );
+  const userQuestSteps = useMemo(
+    () => store.state.questStepProgress?.[store.currentUser.id] ?? {},
+    [store.state.questStepProgress, store.currentUser.id]
+  );
   const userReactions = useMemo(
     () => store.state.reactions[store.currentUser.id] ?? {},
     [store.state.reactions, store.currentUser.id]
@@ -1763,6 +2276,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       state: store.state,
       currentUser: store.currentUser,
       userQuestProgress,
+      userQuestSteps,
       userReactions,
       userPollVotes,
       pendingReportsCount,
@@ -1816,8 +2330,19 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       vibeurCelebrationOpen,
       dismissVibeurCelebration,
       joinQuest,
+      advanceQuestStep,
       completeQuest,
       createQuest,
+      collectiveTeamsByQuestId,
+      myPendingInvites,
+      communityDirectory,
+      createCollectiveQuest,
+      joinCollectiveTeam,
+      inviteCollectiveMembers,
+      respondCollectiveInvite,
+      submitCollectiveContribution,
+      postCollectiveMessage,
+      validateCollectiveQuest,
       toggleCommunityMembership,
       createPost,
       votePostPoll,
@@ -1854,6 +2379,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
     [
       store,
       userQuestProgress,
+      userQuestSteps,
       userReactions,
       userPollVotes,
       pendingReportsCount,
@@ -1900,8 +2426,19 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       vibeurCelebrationOpen,
       dismissVibeurCelebration,
       joinQuest,
+      advanceQuestStep,
       completeQuest,
       createQuest,
+      collectiveTeamsByQuestId,
+      myPendingInvites,
+      communityDirectory,
+      createCollectiveQuest,
+      joinCollectiveTeam,
+      inviteCollectiveMembers,
+      respondCollectiveInvite,
+      submitCollectiveContribution,
+      postCollectiveMessage,
+      validateCollectiveQuest,
       toggleCommunityMembership,
       createPost,
       votePostPoll,
