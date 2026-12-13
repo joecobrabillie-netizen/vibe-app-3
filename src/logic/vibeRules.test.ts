@@ -90,32 +90,20 @@ test('quest XP scaling matches official +5 XP small and +25 XP grand challenges'
   expect(getQuestXpReward('global', 'hard')).toBe(25);
 });
 
-test('getRankFromXP resolves all 13 official ranks from Bronze 1 to VIBEUR accurately', () => {
+test('getRankFromXP resolves all 7 official ranks from Bronze to VIBEUR accurately', () => {
   const cases: Array<[number, string, string | null, boolean]> = [
-    [0, 'Bronze 1', 'Bronze 2', false],
-    [299, 'Bronze 1', 'Bronze 2', false],
-    [300, 'Bronze 2', 'Bronze 3', false],
-    [699, 'Bronze 2', 'Bronze 3', false],
-    [700, 'Bronze 3', 'Argent 1', false],
-    [1199, 'Bronze 3', 'Argent 1', false],
-    [1200, 'Argent 1', 'Argent 2', false],
-    [1799, 'Argent 1', 'Argent 2', false],
-    [1800, 'Argent 2', 'Argent 3', false],
-    [2499, 'Argent 2', 'Argent 3', false],
-    [2500, 'Argent 3', 'Or 1', false],
-    [3299, 'Argent 3', 'Or 1', false],
-    [3300, 'Or 1', 'Or 2', false],
-    [4199, 'Or 1', 'Or 2', false],
-    [4200, 'Or 2', 'Or 3', false],
-    [5199, 'Or 2', 'Or 3', false],
-    [5200, 'Or 3', 'Platine 1', false],
-    [6299, 'Or 3', 'Platine 1', false],
-    [6300, 'Platine 1', 'Platine 2', false],
-    [7499, 'Platine 1', 'Platine 2', false],
-    [7500, 'Platine 2', 'Diamant', false],
-    [8699, 'Platine 2', 'Diamant', false],
-    [8700, 'Diamant', 'VIBEUR', false],
-    [9999, 'Diamant', 'VIBEUR', false],
+    [0, 'Bronze', 'Argent', false],
+    [499, 'Bronze', 'Argent', false],
+    [500, 'Argent', 'Or', false],
+    [1499, 'Argent', 'Or', false],
+    [1500, 'Or', 'Platine', false],
+    [2999, 'Or', 'Platine', false],
+    [3000, 'Platine', 'Diamant', false],
+    [4999, 'Platine', 'Diamant', false],
+    [5000, 'Diamant', 'Maître', false],
+    [7499, 'Diamant', 'Maître', false],
+    [7500, 'Maître', 'VIBEUR', false],
+    [9999, 'Maître', 'VIBEUR', false],
     [10000, 'VIBEUR', null, true],
     [14500, 'VIBEUR', null, true],
   ];
@@ -127,12 +115,12 @@ test('getRankFromXP resolves all 13 official ranks from Bronze 1 to VIBEUR accur
     expect(status.isCertified).toBe(expectedCertified);
   }
 
-  const bronze2 = getRankFromXP(480);
-  expect(bronze2.xpIntoRank).toBe(180);
-  expect(bronze2.xpSpan).toBe(400);
-  expect(bronze2.xpMissingForNext).toBe(220);
-  expect(bronze2.percentToNext).toBe(45);
-  expect(bronze2.xpMissingForVibeur).toBe(9520);
+  const bronze = getRankFromXP(480);
+  expect(bronze.xpIntoRank).toBe(480);
+  expect(bronze.xpSpan).toBe(500);
+  expect(bronze.xpMissingForNext).toBe(20);
+  expect(bronze.percentToNext).toBe(96);
+  expect(bronze.xpMissingForVibeur).toBe(9520);
 
   const vibeur = getRankFromXP(10000);
   expect(vibeur.xpMissingForNext).toBe(0);
@@ -141,13 +129,25 @@ test('getRankFromXP resolves all 13 official ranks from Bronze 1 to VIBEUR accur
   expect(vibeur.percentToVibeur).toBe(100);
 });
 
-test('15-17 minor safety blocks mature 18+ discussions and stranger DMs', () => {
+test('15-17 minor safety blocks mature 18+ discussions and stranger/cross-age DMs', () => {
   expect(canAccessContentForAge('15-17', 'standard')).toBe(true);
   expect(canAccessContentForAge('15-17', 'mature_18_plus')).toBe(false);
   expect(canAccessContentForAge('18-30', 'mature_18_plus')).toBe(true);
 
+  const peerMinor: Profile = {
+    ...minorUser,
+    id: 'u2_peer',
+    username: 'peer_minor',
+    friendIds: ['u2'],
+  };
+  const minorWithPeerFriend: Profile = {
+    ...minorUser,
+    friendIds: ['u2_peer'],
+  };
+
   expect(canReceiveDirectMessage(strangerAdult, minorUser, true)).toBe(false);
-  expect(canReceiveDirectMessage(adultUser, minorUser, false)).toBe(true);
+  expect(canReceiveDirectMessage(adultUser, minorUser, false)).toBe(false);
+  expect(canReceiveDirectMessage(peerMinor, minorWithPeerFriend, false)).toBe(true);
   expect(
     canReceiveDirectMessage({ ...adultUser, id: 'u_blocked' }, adultUser, true)
   ).toBe(false);

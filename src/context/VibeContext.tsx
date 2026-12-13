@@ -14,11 +14,14 @@ import { TranslationDictionary } from '../i18n/translations';
 import { useI18n } from '../i18n/useI18n';
 import {
   calculateCappedPostXp,
+  DEFAULT_RANK_THRESHOLDS,
   getAgeGroup,
   getDayKey,
   hasSharedCommunity,
   makeId,
-  VIBEUR_CERTIFICATION_XP,
+  normalizeRankThresholds,
+  type RankThresholdsMap,
+  type RankTier,
 } from '../logic/vibeRules';
 import { getAttachmentCloudFallbackBody } from '../logic/chatMedia';
 import {
@@ -75,6 +78,13 @@ import {
   submitCollectiveContributionInDbApi,
   validateCollectiveQuestInDbApi,
 } from '../services/sidequestsApi';
+import { syncLeaderboardCommunityMembership } from '../services/leaderboardApi';
+import {
+  fetchRankThresholdsFromDb,
+  RankConfigApiError,
+  resetRankThresholdsToDb,
+  saveRankThresholdsToDb,
+} from '../services/ranksApi';
 import {
   validateCreateCollectiveQuestInput,
   type CollectiveProofType,
@@ -311,6 +321,16 @@ export interface VibeContextValue {
   ) => Promise<{ ok: boolean; errorKey?: 'unsafeContactInfo' }>;
   discussionsRefreshKey: number;
   triggerDiscussionsRefresh: () => void;
+  leaderboardRefreshKey: number;
+  triggerLeaderboardRefresh: () => void;
+  rankThresholds: RankThresholdsMap;
+  saveAdminRankThresholds: (
+    thresholds: RankThresholdsMap
+  ) => Promise<{ ok: boolean; errorKey?: string; tier?: RankTier; error?: string }>;
+  resetAdminRankThresholds: () => Promise<{ ok: boolean; error?: string }>;
+  sidequestRanksPageOpen: boolean;
+  setSidequestRanksPageOpen: (open: boolean) => void;
+  openSidequestRanksPage: () => void;
   hydrateDbNotifications: (notifications: ServerNotificationPayload[]) => void;
   toggleInterest: (interestId: string) => void;
   saveProfileCustomization: (
@@ -376,6 +396,11 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   const [submittingPollId, setSubmittingPollId] = useState<string | null>(null);
   const [pollVoteErrors, setPollVoteErrors] = useState<Record<string, string | null>>({});
   const [discussionsRefreshKey, setDiscussionsRefreshKey] = useState(0);
+  const [leaderboardRefreshKey, setLeaderboardRefreshKey] = useState(0);
+  const [rankThresholds, setRankThresholds] = useState<RankThresholdsMap>(
+    () => ({ ...DEFAULT_RANK_THRESHOLDS })
+  );
+  const [sidequestRanksPageOpen, setSidequestRanksPageOpen] = useState(false);
   const [collectiveTeamsByQuestId, setCollectiveTeamsByQuestId] = useState<
     Record<string, CollectiveTeamSummary>
   >({});
@@ -388,6 +413,19 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   const store = useVibeStore();
 
   const isCloudConnected = Boolean(firebaseUser && !needsCloudOnboarding);
+
+  // Hydrate admin-configured SIDEQUEST rank thresholds from Cloud SQL
+  useEffect(() => {
+    let cancelled = false;
+    void fetchRankThresholdsFromDb().then((config) => {
+      if (!cancelled) {
+        setRankThresholds(normalizeRankThresholds(config.thresholds));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Firebase Auth Readiness Gate
   useEffect(() => {
@@ -688,6 +726,81 @@ export function VibeProvider({ children }: { children: ReactNode }) {
     setDiscussionsRefreshKey((k) => k + 1);
   }, []);
 
+  const triggerLeaderboardRefresh = useCallback(() => {
+    setLeaderboardRefreshKey((k) => k + 1);
+  }, []);
+
+  const openSidequestRanksPage = useCallback(() => {
+    setActivePillar('sidequest');
+    setSidequestRanksPageOpen(true);
+  }, []);
+
+  const saveAdminRankThresholds = useCallback(
+    async (
+      thresholds: RankThresholdsMap
+    ): Promise<{ ok: boolean; errorKey?: string; tier?: RankTier; error?: string }> => {
+      try {
+        const saved = await saveRankThresholdsToDb({
+          firebaseUser: !needsCloudOnboarding ? firebaseUser : null,
+          profileId: store.currentUser.id,
+          thresholds,
+        });
+        setRankThresholds(saved.thresholds);
+        triggerLeaderboardRefresh();
+        setToastMessage(t.admin.ranksConfig.savedToast);
+        return { ok: true };
+      } catch (err) {
+        if (err instanceof RankConfigApiError) {
+          return {
+            ok: false,
+            errorKey: err.errorKey,
+            tier: err.tier,
+            error: err.status === 403 ? t.admin.ranksConfig.forbiddenError : err.message,
+          };
+        }
+        return { ok: false, error: t.admin.ranksConfig.saveError };
+      }
+    },
+    [
+      firebaseUser,
+      needsCloudOnboarding,
+      store.currentUser.id,
+      triggerLeaderboardRefresh,
+      t.admin.ranksConfig.savedToast,
+      t.admin.ranksConfig.forbiddenError,
+      t.admin.ranksConfig.saveError,
+    ]
+  );
+
+  const resetAdminRankThresholds = useCallback(async (): Promise<{
+    ok: boolean;
+    error?: string;
+  }> => {
+    try {
+      const reset = await resetRankThresholdsToDb({
+        firebaseUser: !needsCloudOnboarding ? firebaseUser : null,
+        profileId: store.currentUser.id,
+      });
+      setRankThresholds(reset.thresholds);
+      triggerLeaderboardRefresh();
+      setToastMessage(t.admin.ranksConfig.resetToast);
+      return { ok: true };
+    } catch (err) {
+      if (err instanceof RankConfigApiError && err.status === 403) {
+        return { ok: false, error: t.admin.ranksConfig.forbiddenError };
+      }
+      return { ok: false, error: t.admin.ranksConfig.saveError };
+    }
+  }, [
+    firebaseUser,
+    needsCloudOnboarding,
+    store.currentUser.id,
+    triggerLeaderboardRefresh,
+    t.admin.ranksConfig.resetToast,
+    t.admin.ranksConfig.forbiddenError,
+    t.admin.ranksConfig.saveError,
+  ]);
+
   const prevUserXpRef = useRef<{ id: string; xp: number }>({
     id: store.currentUser.id,
     xp: store.currentUser.xp,
@@ -697,13 +810,13 @@ export function VibeProvider({ children }: { children: ReactNode }) {
     const prev = prevUserXpRef.current;
     if (
       prev.id === store.currentUser.id &&
-      prev.xp < VIBEUR_CERTIFICATION_XP &&
-      store.currentUser.xp >= VIBEUR_CERTIFICATION_XP
+      prev.xp < rankThresholds.vibeur &&
+      store.currentUser.xp >= rankThresholds.vibeur
     ) {
       setVibeurCelebrationOpen(true);
     }
     prevUserXpRef.current = { id: store.currentUser.id, xp: store.currentUser.xp };
-  }, [store.currentUser.id, store.currentUser.xp]);
+  }, [store.currentUser.id, store.currentUser.xp, rankThresholds.vibeur]);
 
   const dismissVibeurCelebration = useCallback(() => {
     setVibeurCelebrationOpen(false);
@@ -1321,13 +1434,14 @@ export function VibeProvider({ children }: { children: ReactNode }) {
             void cloudAwardUserXp(activeFirebaseUser.uid, store.currentUser.xp + quest.xpReward);
           }
         }
+        triggerLeaderboardRefresh();
         showToast(t.sidequest.collective.rewardsDistributedToast);
         return { ok: true, rewardedCount: res.rewardedCount };
       } finally {
         validatingCollectiveIdsRef.current.delete(questId);
       }
     },
-    [authStatus, firebaseUser, needsCloudOnboarding, store, applySidequestsSnapshot, showToast, t.unfiltered.signInToInteract, t.sidequest]
+    [authStatus, firebaseUser, needsCloudOnboarding, store, applySidequestsSnapshot, triggerLeaderboardRefresh, showToast, t.unfiltered.signInToInteract, t.sidequest]
   );
 
   const joinQuest = useCallback(
@@ -1522,12 +1636,13 @@ export function VibeProvider({ children }: { children: ReactNode }) {
             store.currentUser.xp + quest.xpReward
           );
         }
+        triggerLeaderboardRefresh();
         return { ok: true };
       } finally {
         completingQuestIdsRef.current.delete(questId);
       }
     },
-    [store, authStatus, firebaseUser, needsCloudOnboarding, showToast, t.sidequest]
+    [store, authStatus, firebaseUser, needsCloudOnboarding, showToast, t.sidequest, triggerLeaderboardRefresh]
   );
 
   const createDiscussion = useCallback(
@@ -1816,11 +1931,22 @@ export function VibeProvider({ children }: { children: ReactNode }) {
         ? store.currentUser.joinedCommunityIds.filter((id) => id !== communityId)
         : [...store.currentUser.joinedCommunityIds, communityId];
       store.toggleCommunityMembership(communityId);
-      if (firebaseUser && !needsCloudOnboarding) {
-        void cloudUpdateUserProfileFields(firebaseUser.uid, { joinedCommunityIds: next });
+      const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      if (activeFirebaseUser) {
+        void cloudUpdateUserProfileFields(activeFirebaseUser.uid, { joinedCommunityIds: next });
+      }
+      if (authStatus !== 'guest') {
+        void syncLeaderboardCommunityMembership({
+          firebaseUser: activeFirebaseUser,
+          profileId: activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id,
+          communityId,
+          action: isMember ? 'leave' : 'join',
+        }).then(() => {
+          triggerLeaderboardRefresh();
+        });
       }
     },
-    [store, firebaseUser, needsCloudOnboarding]
+    [store, firebaseUser, needsCloudOnboarding, authStatus, triggerLeaderboardRefresh]
   );
 
   const safetySettings: UserSafetySettings = useMemo(() => {
@@ -1906,12 +2032,13 @@ export function VibeProvider({ children }: { children: ReactNode }) {
           setSafetyReportsCount(snap.reportsCount);
         }
         triggerDiscussionsRefresh();
+        triggerLeaderboardRefresh();
       });
       if (activeFirebaseUser) {
         void cloudUpdateUserProfileFields(activeFirebaseUser.uid, { blockedUserIds: next });
       }
     },
-    [store, firebaseUser, needsCloudOnboarding, triggerDiscussionsRefresh]
+    [store, firebaseUser, needsCloudOnboarding, triggerDiscussionsRefresh, triggerLeaderboardRefresh]
   );
 
   const unblockUser = useCallback(
@@ -1926,12 +2053,13 @@ export function VibeProvider({ children }: { children: ReactNode }) {
           setSafetyReportsCount(snap.reportsCount);
         }
         triggerDiscussionsRefresh();
+        triggerLeaderboardRefresh();
       });
       if (activeFirebaseUser) {
         void cloudUpdateUserProfileFields(activeFirebaseUser.uid, { blockedUserIds: next });
       }
     },
-    [store, firebaseUser, needsCloudOnboarding, triggerDiscussionsRefresh]
+    [store, firebaseUser, needsCloudOnboarding, triggerDiscussionsRefresh, triggerLeaderboardRefresh]
   );
 
   const submitReport = useCallback(
@@ -2234,6 +2362,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
         completedQuestsCount,
         postsCount: userPostsCount,
         joinedCommunitiesCount: store.currentUser.joinedCommunityIds.length,
+        rankThresholds,
       },
       unlockedBadgesMap
     );
@@ -2269,6 +2398,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
     completedQuestsCount,
     userPostsCount,
     unlockedBadgesMap,
+    rankThresholds,
   ]);
 
   const value: VibeContextValue = useMemo(
@@ -2357,6 +2487,14 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       createDiscussion,
       discussionsRefreshKey,
       triggerDiscussionsRefresh,
+      leaderboardRefreshKey,
+      triggerLeaderboardRefresh,
+      rankThresholds,
+      saveAdminRankThresholds,
+      resetAdminRankThresholds,
+      sidequestRanksPageOpen,
+      setSidequestRanksPageOpen,
+      openSidequestRanksPage,
       hydrateDbNotifications: store.hydrateDbNotifications,
       toggleInterest,
       saveProfileCustomization,
@@ -2453,6 +2591,13 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       createDiscussion,
       discussionsRefreshKey,
       triggerDiscussionsRefresh,
+      leaderboardRefreshKey,
+      triggerLeaderboardRefresh,
+      rankThresholds,
+      saveAdminRankThresholds,
+      resetAdminRankThresholds,
+      sidequestRanksPageOpen,
+      openSidequestRanksPage,
       toggleInterest,
       saveProfileCustomization,
       updateSafetySettings,

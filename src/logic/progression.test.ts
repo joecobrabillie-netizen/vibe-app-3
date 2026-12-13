@@ -23,9 +23,9 @@ test('getProfileProgressionSummary computes exact level progress and exact remai
   assert.equal(s480.currentLevelXp, 400);
   assert.equal(s480.nextLevelXp, 900);
   assert.equal(s480.xpNeededForNextLevel, 420);
-  assert.equal(s480.rankNameFr, 'Bronze 2');
-  assert.equal(s480.nextRankNameFr, 'Bronze 3');
-  assert.equal(s480.xpMissingForNextRank, 220);
+  assert.equal(s480.rankNameFr, 'Bronze');
+  assert.equal(s480.nextRankNameFr, 'Argent');
+  assert.equal(s480.xpMissingForNextRank, 20);
 
   const s10k = getProfileProgressionSummary(10_000);
   assert.equal(s10k.isCertified, true);

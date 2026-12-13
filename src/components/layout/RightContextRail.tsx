@@ -25,9 +25,10 @@ export function RightContextRail({ onNavigate }: { onNavigate?: () => void } = {
     resetDemoData,
     grantDemoXp,
     signOutToWelcome,
+    rankThresholds,
   } = useVibe();
 
-  const rankStatus = getRankFromXP(currentUser.xp);
+  const rankStatus = getRankFromXP(currentUser.xp, rankThresholds);
   const { ageGroup: currentAgeGroup } = getAgeGroup(currentUser.birthDate);
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -177,7 +178,11 @@ export function RightContextRail({ onNavigate }: { onNavigate?: () => void } = {
                   >
                     <span className={`truncate inline-flex items-center gap-1 ${selected ? 'font-bold' : 'font-medium'}`}>
                       <span>{profile.displayName} ({age})</span>
-                      <VibeurBadge xp={profile.xp} size="sm" ariaLabel={t.sidequest.vibeurBadgeAria} />
+                      <VibeurBadge
+                        certified={profile.xp >= rankThresholds.vibeur}
+                        size="sm"
+                        ariaLabel={t.sidequest.vibeurBadgeAria}
+                      />
                     </span>
                     <span
                       className={`font-mono text-[11px] shrink-0 px-2 py-0.5 rounded-md ${

@@ -449,6 +449,114 @@ export const sidequestQuestRewards = pgTable(
   ]
 );
 
+export const userCommunityMemberships = pgTable(
+  'user_community_memberships',
+  {
+    id: serial('id').primaryKey(),
+    uid: text('uid').notNull(),
+    communityId: text('community_id').notNull(),
+    joinedAt: timestamp('joined_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('user_community_memberships_uid_comm_idx').on(table.uid, table.communityId),
+  ]
+);
+
+export const userFriendships = pgTable(
+  'user_friendships',
+  {
+    id: serial('id').primaryKey(),
+    uid: text('uid').notNull(),
+    friendUid: text('friend_uid').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('user_friendships_uid_friend_idx').on(table.uid, table.friendUid),
+  ]
+);
+
+export const sidequestRankConfig = pgTable('sidequest_rank_config', {
+  tier: text('tier').primaryKey(),
+  minXp: integer('min_xp').notNull(),
+  updatedByUid: text('updated_by_uid'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const discoverCommunities = pgTable('discover_communities', {
+  id: text('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  nameFr: text('name_fr').notNull(),
+  nameEn: text('name_en').notNull(),
+  descriptionFr: text('description_fr').notNull(),
+  descriptionEn: text('description_en').notNull(),
+  coverUrl: text('cover_url').notNull().default(''),
+  accentColor: text('accent_color').notNull().default('violet'),
+  category: text('category').notNull().default('creative'),
+  interestIdsJson: jsonb('interest_ids_json').$type<string[]>().notNull().default([]),
+  privacyLevel: text('privacy_level').notNull().default('public'),
+  isMinorSafe: boolean('is_minor_safe').notNull().default(true),
+  memberCountBase: integer('member_count_base').notNull().default(120),
+  activeRecentBase: integer('active_recent_base').notNull().default(24),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const discoverCommunityEvents = pgTable('discover_community_events', {
+  id: text('id').primaryKey(),
+  communityId: text('community_id').notNull(),
+  titleFr: text('title_fr').notNull(),
+  titleEn: text('title_en').notNull(),
+  descriptionFr: text('description_fr').notNull(),
+  descriptionEn: text('description_en').notNull(),
+  locationLabel: text('location_label').notNull().default('En ligne · VIBE'),
+  startsAt: timestamp('starts_at').notNull(),
+  endsAt: timestamp('ends_at'),
+  category: text('category').notNull().default('creative'),
+  isMinorSafe: boolean('is_minor_safe').notNull().default(true),
+  attendeesBase: integer('attendees_base').notNull().default(18),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const discoverEventRsvps = pgTable(
+  'discover_event_rsvps',
+  {
+    id: serial('id').primaryKey(),
+    eventId: text('event_id').notNull(),
+    uid: text('uid').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('discover_event_rsvps_event_uid_idx').on(table.eventId, table.uid),
+  ]
+);
+
+export const discoverCommunityPosts = pgTable('discover_community_posts', {
+  id: text('id').primaryKey(),
+  communityId: text('community_id').notNull(),
+  authorUid: text('author_uid').notNull(),
+  authorId: text('author_id').notNull(),
+  authorName: text('author_name').notNull(),
+  authorUsername: text('author_username').notNull(),
+  authorAvatarUrl: text('author_avatar_url').notNull().default(''),
+  contentFr: text('content_fr').notNull(),
+  contentEn: text('content_en').notNull(),
+  imageUrl: text('image_url').notNull().default(''),
+  reactionsCount: integer('reactions_count').notNull().default(0),
+  commentsCount: integer('comments_count').notNull().default(0),
+  sensitivity: text('sensitivity').notNull().default('standard'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const discoverSearchHistory = pgTable('discover_search_history', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull(),
+  query: text('query').notNull(),
+  normalizedQuery: text('normalized_query').notNull(),
+  kind: text('kind').notNull().default('query'),
+  targetId: text('target_id'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 export type UserProfileRow = typeof userProfiles.$inferSelect;
 export type NewUserProfileRow = typeof userProfiles.$inferInsert;
 export type XpEventRow = typeof xpEvents.$inferSelect;
@@ -474,4 +582,13 @@ export type SidequestTeamInviteRow = typeof sidequestTeamInvites.$inferSelect;
 export type SidequestCollectiveContributionRow = typeof sidequestCollectiveContributions.$inferSelect;
 export type SidequestCollectiveMessageRow = typeof sidequestCollectiveMessages.$inferSelect;
 export type SidequestQuestRewardRow = typeof sidequestQuestRewards.$inferSelect;
+export type UserCommunityMembershipRow = typeof userCommunityMemberships.$inferSelect;
+export type UserFriendshipRow = typeof userFriendships.$inferSelect;
+export type SidequestRankConfigRow = typeof sidequestRankConfig.$inferSelect;
+export type DiscoverCommunityRow = typeof discoverCommunities.$inferSelect;
+export type DiscoverCommunityEventRow = typeof discoverCommunityEvents.$inferSelect;
+export type DiscoverEventRsvpRow = typeof discoverEventRsvps.$inferSelect;
+export type DiscoverCommunityPostRow = typeof discoverCommunityPosts.$inferSelect;
+export type DiscoverSearchHistoryRow = typeof discoverSearchHistory.$inferSelect;
+
 

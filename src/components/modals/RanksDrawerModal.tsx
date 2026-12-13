@@ -1,20 +1,25 @@
 import { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Lock, X } from 'lucide-react';
+import { Check, ChevronRight, Lock, X } from 'lucide-react';
 import { useVibe } from '../../context/VibeContext';
 import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
-import { getRankFromXP, VIBE_RANKS } from '../../logic/vibeRules';
+import { buildVibeRanks, getRankFromXP } from '../../logic/vibeRules';
 import { EASE_SMOOTH, SPRING_SHEET, SPRING_SNAPPY } from '../ui/MotionPrimitives';
 import { getTierColors, RankTierInsignia, VIB_CREST_IMAGE, VibeurBadge } from '../ui/VibeurBadge';
 
 interface RanksDrawerModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onOpenFullPage?: () => void;
 }
 
-export function RanksDrawerModal({ isOpen, onClose }: RanksDrawerModalProps) {
-  const { currentUser, t, localize } = useVibe();
+export function RanksDrawerModal({
+  isOpen,
+  onClose,
+  onOpenFullPage,
+}: RanksDrawerModalProps) {
+  const { currentUser, rankThresholds, t, localize } = useVibe();
   const drawerRef = useRef<HTMLDivElement>(null);
 
   useDialogAccessibility({
@@ -23,7 +28,8 @@ export function RanksDrawerModal({ isOpen, onClose }: RanksDrawerModalProps) {
     containerRef: drawerRef,
   });
 
-  const rankStatus = getRankFromXP(currentUser.xp);
+  const ranks = buildVibeRanks(rankThresholds);
+  const rankStatus = getRankFromXP(currentUser.xp, rankThresholds);
 
   const drawerContent = (
     <AnimatePresence>
@@ -91,7 +97,7 @@ export function RanksDrawerModal({ isOpen, onClose }: RanksDrawerModalProps) {
                     />
                   </div>
                   <p className="text-[11px] font-mono text-slate-300 tabular-nums">
-                    {rankStatus.xp.toLocaleString()} / 10 000 XP
+                    {rankStatus.xp.toLocaleString()} / {rankStatus.vibeurThreshold.toLocaleString()} XP
                   </p>
                 </div>
               </div>
@@ -100,31 +106,31 @@ export function RanksDrawerModal({ isOpen, onClose }: RanksDrawerModalProps) {
               </span>
             </div>
 
-            {/* Scrollable 13 Ranks List */}
+            {/* Scrollable 7 Ranks List */}
             <div className="flex-1 overflow-y-auto p-5 space-y-2.5">
-              {VIBE_RANKS.map((rank) => {
+              {ranks.map((rank) => {
                 const isCurrent = rank.index === rankStatus.currentRank.index;
                 const isReached = rankStatus.xp >= rank.minXp;
                 const colors = getTierColors(rank.tier);
                 const rangeLabel =
                   rank.maxXp === null
-                    ? t.sidequest.xpThresholdPlus
+                    ? `${rank.minXp.toLocaleString()} XP ${t.sidequest.xpThresholdPlus}`
                     : `${rank.minXp.toLocaleString()} – ${rank.maxXp.toLocaleString()} XP`;
 
                 return (
                   <div
-                    key={rank.name}
-                    className={`rounded-2xl border-2 p-3.5 flex items-center justify-between gap-3 transition-all ${
+                    key={rank.tier}
+                    className={`rounded-2xl border-2 p-3.5 flex items-start justify-between gap-3 transition-all ${
                       isCurrent
                         ? `${colors.bg} ${colors.border} shadow-[3px_3px_0_#14141F] dark:shadow-[3px_3px_0_rgba(0,0,0,0.65)]`
                         : isReached
                         ? 'bg-white dark:bg-[#1F1C38] border-[#14141F]/25 dark:border-white/15'
-                        : 'bg-white/60 dark:bg-[#17152B]/60 border-black/10 dark:border-white/10 opacity-75'
+                        : 'bg-white/60 dark:bg-[#17152B]/60 border-black/10 dark:border-white/10 opacity-85'
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-start gap-3 min-w-0">
                       <RankTierInsignia tier={rank.tier} size="sm" />
-                      <div className="min-w-0">
+                      <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-display text-sm font-extrabold">
                             {localize(rank.label)}
@@ -142,8 +148,11 @@ export function RanksDrawerModal({ isOpen, onClose }: RanksDrawerModalProps) {
                             </span>
                           )}
                         </div>
-                        <p className="text-xs font-mono text-slate-600 dark:text-slate-300 tabular-nums mt-0.5">
+                        <p className="text-xs font-mono text-slate-600 dark:text-slate-300 tabular-nums">
                           {rangeLabel}
+                        </p>
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
+                          {localize(rank.description)}
                         </p>
                       </div>
                     </div>
@@ -173,7 +182,7 @@ export function RanksDrawerModal({ isOpen, onClose }: RanksDrawerModalProps) {
               <div className="mt-4 rounded-2xl border-2 border-[#FF4D8D] bg-[#14141F] p-4 text-white flex items-center gap-4">
                 <img
                   src={VIB_CREST_IMAGE}
-                  alt="VIBEUR 10 000 XP Certifié"
+                  alt="VIBEUR Certifié"
                   loading="lazy"
                   decoding="async"
                   className="w-16 h-16 rounded-xl object-cover shrink-0 border border-[#FF962E]/60"
@@ -191,6 +200,22 @@ export function RanksDrawerModal({ isOpen, onClose }: RanksDrawerModalProps) {
                 </div>
               </div>
             </div>
+
+            {onOpenFullPage && (
+              <div className="p-4 border-t-2 border-[#14141F] dark:border-white/15 bg-white dark:bg-[#1C1A32]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenFullPage();
+                  }}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border-2 border-[#14141F] bg-[#FFF0A6] hover:bg-[#ffe770] text-[#14141F] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[2px_2px_0_#14141F] cursor-pointer"
+                >
+                  <span>{t.sidequest.openRanksPage}</span>
+                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            )}
           </motion.div>
         </motion.div>
       )}
@@ -201,3 +226,4 @@ export function RanksDrawerModal({ isOpen, onClose }: RanksDrawerModalProps) {
     ? createPortal(drawerContent, document.body)
     : drawerContent;
 }
+

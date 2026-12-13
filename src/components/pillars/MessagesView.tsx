@@ -113,6 +113,7 @@ export function MessagesView() {
     toggleDirectMessageReaction,
     setReportTarget,
     setMobileChatOpen,
+    rankThresholds,
   } = useVibe();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -191,7 +192,7 @@ export function MessagesView() {
           unreadCount,
           allowed,
           isMinor,
-          isCertified: getRankFromXP(partner.xp).isCertified,
+          isCertified: getRankFromXP(partner.xp, rankThresholds).isCertified,
           lastTimestamp: lastMessage ? Date.parse(lastMessage.createdAt) : 0,
         };
       })
@@ -201,7 +202,7 @@ export function MessagesView() {
         }
         return a.partner.displayName.localeCompare(b.partner.displayName);
       });
-  }, [otherProfiles, searchQuery, currentUser, directMessages]);
+  }, [otherProfiles, searchQuery, currentUser, directMessages, rankThresholds]);
 
   // Keep a sensible default partner selected on desktop when available
   useEffect(() => {
@@ -250,8 +251,8 @@ export function MessagesView() {
 
   const activePartnerCertified = useMemo(() => {
     if (!activePartner) return false;
-    return getRankFromXP(activePartner.xp).isCertified;
-  }, [activePartner]);
+    return getRankFromXP(activePartner.xp, rankThresholds).isCertified;
+  }, [activePartner, rankThresholds]);
 
   const restrictionReason = useMemo(() => {
     if (!activePartner || canSendToActivePartner) return null;

@@ -1,4 +1,4 @@
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, notLike, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import { completedQuests, userBadges, xpEvents } from './schema.ts';
 import { withDbRetry } from '../logic/dbResilience.ts';
@@ -24,7 +24,7 @@ export async function getUserProgression(uid: string): Promise<SerializedProgres
       db
         .select()
         .from(xpEvents)
-        .where(eq(xpEvents.uid, uid))
+        .where(and(eq(xpEvents.uid, uid), notLike(xpEvents.sourceId, 'seed_hist_%')))
         .orderBy(desc(xpEvents.createdAt), desc(xpEvents.id))
         .limit(50),
       db
@@ -41,7 +41,7 @@ export async function getUserProgression(uid: string): Promise<SerializedProgres
       db
         .select({ total: sql<number>`coalesce(sum(${xpEvents.xpAmount}), 0)::int` })
         .from(xpEvents)
-        .where(eq(xpEvents.uid, uid)),
+        .where(and(eq(xpEvents.uid, uid), notLike(xpEvents.sourceId, 'seed_hist_%'))),
     ])
   );
 

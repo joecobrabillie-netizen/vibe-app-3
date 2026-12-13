@@ -21,10 +21,11 @@ export function TopNav() {
     t,
     localize,
     unreadDmCount,
+    rankThresholds,
   } = useVibe();
 
   const canHover = useCanHover();
-  const rankStatus = getRankFromXP(currentUser.xp);
+  const rankStatus = getRankFromXP(currentUser.xp, rankThresholds);
   const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
 
   const handleOpenCreate = () => {

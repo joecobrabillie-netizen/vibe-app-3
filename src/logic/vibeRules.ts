@@ -57,13 +57,43 @@ export type RankTier =
   | 'gold'
   | 'platinum'
   | 'diamond'
+  | 'master'
   | 'vibeur';
 
-export interface VibeRankDefinition {
+export type RankThresholdsMap = Record<RankTier, number>;
+
+export const RANK_TIER_ORDER: readonly RankTier[] = [
+  'bronze',
+  'silver',
+  'gold',
+  'platinum',
+  'diamond',
+  'master',
+  'vibeur',
+];
+
+export const DEFAULT_RANK_THRESHOLDS: RankThresholdsMap = {
+  bronze: 0,
+  silver: 500,
+  gold: 1500,
+  platinum: 3000,
+  diamond: 5000,
+  master: 7500,
+  vibeur: 10_000,
+};
+
+export interface VibeRankBaseMeta {
   index: number;
   tier: RankTier;
   name: string;
   label: LocalizedText;
+  description: LocalizedText;
+  rewards: readonly LocalizedText[];
+  accentHex: string;
+  softBgHex: string;
+}
+
+export interface VibeRankDefinition extends VibeRankBaseMeta {
   minXp: number;
   maxXp: number | null;
 }
@@ -73,112 +103,211 @@ export const SMALL_QUEST_XP = 5;
 export const GRAND_QUEST_XP = 25;
 export const EXTREME_QUEST_XP = 50;
 
-export const VIBE_RANKS: readonly VibeRankDefinition[] = [
+export const VIBE_RANK_METADATA: readonly VibeRankBaseMeta[] = [
   {
     index: 0,
     tier: 'bronze',
-    name: 'Bronze 1',
-    label: { fr: 'Bronze 1', en: 'Bronze 1' },
-    minXp: 0,
-    maxXp: 299,
+    name: 'Bronze',
+    label: { fr: 'Bronze', en: 'Bronze' },
+    description: {
+      fr: 'Premier palier d’entrée sur SIDEQUEST : découvre les défis quotidiens, rejoins tes premières communautés et lance ta progression.',
+      en: 'Starting tier on SIDEQUEST: explore daily quests, join your first communities, and launch your creative streak.',
+    },
+    rewards: [
+      { fr: 'Emblème Bronze sur le profil et le classement', en: 'Bronze emblem on profile and leaderboard' },
+      { fr: 'Accès aux quêtes quotidiennes et défis entre amis', en: 'Access to daily quests and friend challenges' },
+    ],
+    accentHex: '#B46936',
+    softBgHex: '#F8ECE1',
   },
   {
     index: 1,
-    tier: 'bronze',
-    name: 'Bronze 2',
-    label: { fr: 'Bronze 2', en: 'Bronze 2' },
-    minXp: 300,
-    maxXp: 699,
+    tier: 'silver',
+    name: 'Argent',
+    label: { fr: 'Argent', en: 'Silver' },
+    description: {
+      fr: 'Tu gagnes en régularité : tes contributions créatives et tes missions hebdomadaires comptent déjà dans ton cercle.',
+      en: 'You are building momentum: your creative posts and weekly quests stand out across your circle.',
+    },
+    rewards: [
+      { fr: 'Emblème Argent double-bouclier distinctif', en: 'Distinctive Silver twin-shield emblem' },
+      { fr: 'Badge de palier Cap Argent débloqué sur le profil', en: 'Silver Milestone badge unlocked on profile' },
+      { fr: 'Création de quêtes hebdomadaires et collectives', en: 'Create weekly and collective community quests' },
+    ],
+    accentHex: '#64748B',
+    softBgHex: '#EEF2F6',
   },
   {
     index: 2,
-    tier: 'bronze',
-    name: 'Bronze 3',
-    label: { fr: 'Bronze 3', en: 'Bronze 3' },
-    minXp: 700,
-    maxXp: 1199,
+    tier: 'gold',
+    name: 'Or',
+    label: { fr: 'Or', en: 'Gold' },
+    description: {
+      fr: 'Membre moteur de VIBE : tu relèves les grands défis avec constance et fédères d’autres créatifs autour de projets concrets.',
+      en: 'Core VIBE contributor: you consistently tackle grand challenges and rally creators around real projects.',
+    },
+    rewards: [
+      { fr: 'Couronne Or affichée dans les classements SIDEQUEST', en: 'Gold crown emblem displayed in SIDEQUEST leaderboards' },
+      { fr: 'Mise en avant prioritaire des quêtes créées', en: 'Priority spotlight for quests you publish' },
+      { fr: 'Rôle de capitaine vérifié sur les quêtes collectives', en: 'Verified team captain badge on collective quests' },
+    ],
+    accentHex: '#D97706',
+    softBgHex: '#FFF6D6',
   },
   {
     index: 3,
-    tier: 'silver',
-    name: 'Argent 1',
-    label: { fr: 'Argent 1', en: 'Silver 1' },
-    minXp: 1200,
-    maxXp: 1799,
+    tier: 'platinum',
+    name: 'Platine',
+    label: { fr: 'Platine', en: 'Platinum' },
+    description: {
+      fr: 'Créateur confirmé : ta présence anime durablement les communautés et inspire les nouveaux arrivants sur SIDEQUEST.',
+      en: 'Seasoned creator: your presence powers communities and inspires newcomers across SIDEQUEST.',
+    },
+    rewards: [
+      { fr: 'Prisme Platine menthe-turquoise sur la carte joueur', en: 'Mint-teal Platinum prism emblem on your player card' },
+      { fr: 'Accès anticipé aux événements et défis mensuels', en: 'Early access to monthly events and community challenges' },
+      { fr: 'Cadre d’avatar à contour Platine dans le classement', en: 'Platinum-accented avatar border in leaderboards' },
+    ],
+    accentHex: '#0D9488',
+    softBgHex: '#E4FAF4',
   },
   {
     index: 4,
-    tier: 'silver',
-    name: 'Argent 2',
-    label: { fr: 'Argent 2', en: 'Silver 2' },
-    minXp: 1800,
-    maxXp: 2499,
-  },
-  {
-    index: 5,
-    tier: 'silver',
-    name: 'Argent 3',
-    label: { fr: 'Argent 3', en: 'Silver 3' },
-    minXp: 2500,
-    maxXp: 3299,
-  },
-  {
-    index: 6,
-    tier: 'gold',
-    name: 'Or 1',
-    label: { fr: 'Or 1', en: 'Gold 1' },
-    minXp: 3300,
-    maxXp: 4199,
-  },
-  {
-    index: 7,
-    tier: 'gold',
-    name: 'Or 2',
-    label: { fr: 'Or 2', en: 'Gold 2' },
-    minXp: 4200,
-    maxXp: 5199,
-  },
-  {
-    index: 8,
-    tier: 'gold',
-    name: 'Or 3',
-    label: { fr: 'Or 3', en: 'Gold 3' },
-    minXp: 5200,
-    maxXp: 6299,
-  },
-  {
-    index: 9,
-    tier: 'platinum',
-    name: 'Platine 1',
-    label: { fr: 'Platine 1', en: 'Platinum 1' },
-    minXp: 6300,
-    maxXp: 7499,
-  },
-  {
-    index: 10,
-    tier: 'platinum',
-    name: 'Platine 2',
-    label: { fr: 'Platine 2', en: 'Platinum 2' },
-    minXp: 7500,
-    maxXp: 8699,
-  },
-  {
-    index: 11,
     tier: 'diamond',
     name: 'Diamant',
     label: { fr: 'Diamant', en: 'Diamond' },
-    minXp: 8700,
-    maxXp: 9999,
+    description: {
+      fr: 'Élite créative : tu enchaînes les défis difficiles et extrêmes tout en maintenant une dynamique exemplaire.',
+      en: 'Creative elite: you conquer hard and extreme challenges while maintaining an inspiring streak.',
+    },
+    rewards: [
+      { fr: 'Gemme Diamant cobalt sur toutes tes publications', en: 'Cobalt Diamond gem emblem across posts and debates' },
+      { fr: 'Accès aux défis Extrêmes (+50 XP) en vedette', en: 'Featured access to Extreme (+50 XP) quests' },
+      { fr: 'Mention Diamant dans les classements de communauté', en: 'Diamond highlight inside community leaderboards' },
+    ],
+    accentHex: '#4F46E5',
+    softBgHex: '#EAE8FF',
   },
   {
-    index: 12,
+    index: 5,
+    tier: 'master',
+    name: 'Maître',
+    label: { fr: 'Maître', en: 'Master' },
+    description: {
+      fr: 'Dernière marche avant la légende : ton impact sur les quêtes collectives, débats et créations fait référence sur VIBE.',
+      en: 'Final step before legend status: your impact across collective quests, debates, and creations sets the benchmark on VIBE.',
+    },
+    rewards: [
+      { fr: 'Insigne Maître améthyste à étoile polaire', en: 'Amethyst polar-star Master insignia' },
+      { fr: 'Statut Mentor SIDEQUEST sur les équipes collectives', en: 'SIDEQUEST Mentor tag inside collective teams' },
+      { fr: 'Accès direct au palier ultime de certification VIBEUR', en: 'Direct gateway to final VIBEUR certification' },
+    ],
+    accentHex: '#9333EA',
+    softBgHex: '#F3E8FF',
+  },
+  {
+    index: 6,
     tier: 'vibeur',
     name: 'VIBEUR',
     label: { fr: 'VIBEUR', en: 'VIBEUR' },
-    minXp: 10000,
-    maxXp: null,
+    description: {
+      fr: 'Le rang suprême de VIBE : une certification officielle qui récompense un parcours créatif complet et un engagement exemplaire.',
+      en: 'The supreme VIBE rank: an official certification honoring a complete creative journey and exemplary dedication.',
+    },
+    rewards: [
+      { fr: 'Blason officiel VIBEUR et coche de certification permanente', en: 'Official VIBEUR crest and permanent certification checkmark' },
+      { fr: 'Badge Légendaire VIBEUR débloqué sur le profil', en: 'Legendary VIBEUR badge unlocked on profile' },
+      { fr: 'Reconnaissance VIBEUR affichée partout (profil, fil, messages, classement)', en: 'VIBEUR recognition shown everywhere (profile, feed, messages, leaderboard)' },
+    ],
+    accentHex: '#FF3E8A',
+    softBgHex: '#FFE4F0',
   },
 ] as const;
+
+export type RankThresholdValidationErrorKey =
+  | 'invalidThresholdNumber'
+  | 'bronzeMustBeZero'
+  | 'thresholdsMustAscend'
+  | 'thresholdTooHigh';
+
+export const MAX_RANK_THRESHOLD_XP = 1_000_000;
+
+export function validateRankThresholds(
+  raw: unknown
+):
+  | { ok: true; thresholds: RankThresholdsMap }
+  | { ok: false; errorKey: RankThresholdValidationErrorKey; tier?: RankTier } {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, errorKey: 'invalidThresholdNumber' };
+  }
+  const record = raw as Record<string, unknown>;
+  const parsed = {} as RankThresholdsMap;
+
+  for (const tier of RANK_TIER_ORDER) {
+    const val = record[tier];
+    if (typeof val !== 'number' || !Number.isFinite(val) || !Number.isInteger(val) || val < 0) {
+      return { ok: false, errorKey: 'invalidThresholdNumber', tier };
+    }
+    if (val > MAX_RANK_THRESHOLD_XP) {
+      return { ok: false, errorKey: 'thresholdTooHigh', tier };
+    }
+    parsed[tier] = val;
+  }
+
+  if (parsed.bronze !== 0) {
+    return { ok: false, errorKey: 'bronzeMustBeZero', tier: 'bronze' };
+  }
+
+  for (let i = 1; i < RANK_TIER_ORDER.length; i += 1) {
+    const prevTier = RANK_TIER_ORDER[i - 1];
+    const currTier = RANK_TIER_ORDER[i];
+    if (parsed[currTier] <= parsed[prevTier]) {
+      return { ok: false, errorKey: 'thresholdsMustAscend', tier: currTier };
+    }
+  }
+
+  return { ok: true, thresholds: parsed };
+}
+
+export function normalizeRankThresholds(
+  thresholds?: Partial<Record<RankTier, number>> | null
+): RankThresholdsMap {
+  if (!thresholds) {
+    return { ...DEFAULT_RANK_THRESHOLDS };
+  }
+  const merged: Record<RankTier, number> = {
+    bronze: thresholds.bronze ?? DEFAULT_RANK_THRESHOLDS.bronze,
+    silver: thresholds.silver ?? DEFAULT_RANK_THRESHOLDS.silver,
+    gold: thresholds.gold ?? DEFAULT_RANK_THRESHOLDS.gold,
+    platinum: thresholds.platinum ?? DEFAULT_RANK_THRESHOLDS.platinum,
+    diamond: thresholds.diamond ?? DEFAULT_RANK_THRESHOLDS.diamond,
+    master: thresholds.master ?? DEFAULT_RANK_THRESHOLDS.master,
+    vibeur: thresholds.vibeur ?? DEFAULT_RANK_THRESHOLDS.vibeur,
+  };
+  const check = validateRankThresholds(merged);
+  if (check.ok) {
+    return check.thresholds;
+  }
+  return { ...DEFAULT_RANK_THRESHOLDS };
+}
+
+export function buildVibeRanks(
+  thresholds?: Partial<Record<RankTier, number>> | null
+): VibeRankDefinition[] {
+  const safeThresholds = normalizeRankThresholds(thresholds);
+  return VIBE_RANK_METADATA.map((meta, idx) => {
+    const nextMeta = VIBE_RANK_METADATA[idx + 1];
+    const minXp = safeThresholds[meta.tier];
+    const maxXp = nextMeta ? safeThresholds[nextMeta.tier] - 1 : null;
+    return {
+      ...meta,
+      minXp,
+      maxXp,
+    };
+  });
+}
+
+export const VIBE_RANKS: readonly VibeRankDefinition[] = buildVibeRanks(DEFAULT_RANK_THRESHOLDS);
 
 export interface VibeRankStatus {
   xp: number;
@@ -188,25 +317,30 @@ export interface VibeRankStatus {
   xpSpan: number;
   xpMissingForNext: number;
   percentToNext: number;
+  vibeurThreshold: number;
   xpMissingForVibeur: number;
   percentToVibeur: number;
   isCertified: boolean;
 }
 
-export function getRankFromXP(xp: number): VibeRankStatus {
+export function getRankFromXP(
+  xp: number,
+  thresholds?: Partial<Record<RankTier, number>> | null
+): VibeRankStatus {
   const safeXp = Number.isFinite(xp) ? Math.max(0, Math.floor(xp)) : 0;
+  const ranks = thresholds ? buildVibeRanks(thresholds) : VIBE_RANKS;
 
-  let currentRank = VIBE_RANKS[0];
-  for (let i = VIBE_RANKS.length - 1; i >= 0; i -= 1) {
-    if (safeXp >= VIBE_RANKS[i].minXp) {
-      currentRank = VIBE_RANKS[i];
+  let currentRank = ranks[0];
+  for (let i = ranks.length - 1; i >= 0; i -= 1) {
+    if (safeXp >= ranks[i].minXp) {
+      currentRank = ranks[i];
       break;
     }
   }
 
-  const nextRank =
-    currentRank.index < VIBE_RANKS.length - 1 ? VIBE_RANKS[currentRank.index + 1] : null;
-  const isCertified = safeXp >= VIBEUR_CERTIFICATION_XP;
+  const nextRank = currentRank.index < ranks.length - 1 ? ranks[currentRank.index + 1] : null;
+  const vibeurThreshold = Math.max(1, ranks[ranks.length - 1].minXp);
+  const isCertified = safeXp >= vibeurThreshold;
 
   const xpIntoRank = safeXp - currentRank.minXp;
   const xpSpan = nextRank ? Math.max(1, nextRank.minXp - currentRank.minXp) : 1;
@@ -215,10 +349,10 @@ export function getRankFromXP(xp: number): VibeRankStatus {
     ? Math.min(100, Math.max(0, Math.round((xpIntoRank / xpSpan) * 100)))
     : 100;
 
-  const xpMissingForVibeur = Math.max(0, VIBEUR_CERTIFICATION_XP - safeXp);
+  const xpMissingForVibeur = Math.max(0, vibeurThreshold - safeXp);
   const percentToVibeur = Math.min(
     100,
-    Math.max(0, Math.round((safeXp / VIBEUR_CERTIFICATION_XP) * 100))
+    Math.max(0, Math.round((safeXp / vibeurThreshold) * 100))
   );
 
   return {
@@ -229,9 +363,41 @@ export function getRankFromXP(xp: number): VibeRankStatus {
     xpSpan,
     xpMissingForNext,
     percentToNext,
+    vibeurThreshold,
     xpMissingForVibeur,
     percentToVibeur,
     isCertified,
+  };
+}
+
+export interface NextRankConditions {
+  hasNextRank: boolean;
+  targetXp: number;
+  xpRemaining: number;
+  easyQuestsNeeded: number;
+  grandQuestsNeeded: number;
+  extremeQuestsNeeded: number;
+}
+
+export function getNextRankUnlockConditions(rankStatus: VibeRankStatus): NextRankConditions {
+  if (!rankStatus.nextRank) {
+    return {
+      hasNextRank: false,
+      targetXp: rankStatus.vibeurThreshold,
+      xpRemaining: 0,
+      easyQuestsNeeded: 0,
+      grandQuestsNeeded: 0,
+      extremeQuestsNeeded: 0,
+    };
+  }
+  const xpRemaining = Math.max(0, rankStatus.xpMissingForNext);
+  return {
+    hasNextRank: true,
+    targetXp: rankStatus.nextRank.minXp,
+    xpRemaining,
+    easyQuestsNeeded: Math.ceil(xpRemaining / SMALL_QUEST_XP),
+    grandQuestsNeeded: Math.ceil(xpRemaining / GRAND_QUEST_XP),
+    extremeQuestsNeeded: Math.ceil(xpRemaining / EXTREME_QUEST_XP),
   };
 }
 

@@ -107,14 +107,16 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
     t,
     localize,
     setActivePillar,
+    rankThresholds,
+    openSidequestRanksPage,
   } = useVibe();
 
   const [rarityFilter, setRarityFilter] = useState<RarityFilter>('all');
   const [historyTab, setHistoryTab] = useState<'xp' | 'quests'>('xp');
 
   const summary = useMemo(
-    () => getProfileProgressionSummary(currentUser.xp),
-    [currentUser.xp]
+    () => getProfileProgressionSummary(currentUser.xp, rankThresholds),
+    [currentUser.xp, rankThresholds]
   );
 
   const badgeEval = useMemo(
@@ -125,6 +127,7 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
           completedQuestsCount,
           postsCount: userPostsCount,
           joinedCommunitiesCount: currentUser.joinedCommunityIds.length,
+          rankThresholds,
         },
         unlockedBadgesMap
       ),
@@ -133,6 +136,7 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
       completedQuestsCount,
       userPostsCount,
       currentUser.joinedCommunityIds.length,
+      rankThresholds,
       unlockedBadgesMap,
     ]
   );
@@ -273,7 +277,7 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <span
               data-testid="profile-current-level"
               className="px-3 py-1.5 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-[#FFE4B8] dark:bg-[#2F2359] text-[#14141F] dark:text-white font-display text-sm font-extrabold shadow-[2px_2px_0_#14141F] dark:shadow-none"
@@ -283,6 +287,15 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
             <span className="px-3 py-1.5 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-[#FAF6F0] dark:bg-[#25223C] text-[#14141F] dark:text-slate-100 text-xs font-bold">
               {locale === 'fr' ? summary.rankNameFr : summary.rankNameEn}
             </span>
+            <button
+              type="button"
+              data-testid="profile-open-ranks-page"
+              onClick={openSidequestRanksPage}
+              className="min-h-[36px] px-3 py-1.5 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-white dark:bg-[#1D1B2E] hover:bg-[#FAF6F0] dark:hover:bg-[#25223C] text-[#14141F] dark:text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer touch-manipulation active:scale-95 transition-transform duration-100 shadow-[2px_2px_0_#14141F] dark:shadow-none"
+            >
+              <Trophy className="w-3.5 h-3.5 text-[#D97706] dark:text-[#FFD86B]" aria-hidden="true" />
+              <span>{t.sidequest.openRanksPage}</span>
+            </button>
           </div>
         </div>
 

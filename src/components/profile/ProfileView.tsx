@@ -32,12 +32,13 @@ export function ProfileView() {
     signOutToWelcome,
     grantDemoXp,
     isCloudConnected,
+    rankThresholds,
   } = useVibe();
 
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<ProfileSectionTab>('publications');
 
-  const rankStatus = getRankFromXP(currentUser.xp);
+  const rankStatus = getRankFromXP(currentUser.xp, rankThresholds);
   const canHover = useCanHover();
   const { age: currentAge } = getAgeGroup(currentUser.birthDate);
 

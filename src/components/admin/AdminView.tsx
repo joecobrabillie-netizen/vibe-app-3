@@ -1,12 +1,33 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { Archive, CheckCircle2, EyeOff, RotateCcw, ShieldAlert, UserCheck, UserX } from 'lucide-react';
+import {
+  AlertTriangle,
+  Archive,
+  Award,
+  CheckCircle2,
+  EyeOff,
+  RotateCcw,
+  Save,
+  ShieldAlert,
+  UserCheck,
+  UserX,
+} from 'lucide-react';
 import { useVibe } from '../../context/VibeContext';
 import { useCanHover } from '../../hooks/useCanHover';
-import { canModerate, formatRelativeTime, getAgeGroup } from '../../logic/vibeRules';
+import {
+  canModerate,
+  formatRelativeTime,
+  getAgeGroup,
+  RANK_TIER_ORDER,
+  type RankThresholdsMap,
+  type RankTier,
+  validateRankThresholds,
+  VIBE_RANK_METADATA,
+} from '../../logic/vibeRules';
 import { SPRING_ORGANIC, SPRING_SNAPPY } from '../ui/MotionPrimitives';
+import { getTierColors, RankTierInsignia } from '../ui/VibeurBadge';
 
-type AdminTab = 'overview' | 'reports' | 'users' | 'content' | 'logs';
+type AdminTab = 'overview' | 'reports' | 'users' | 'content' | 'ranks' | 'logs';
 
 export function AdminView() {
   const {
@@ -31,10 +52,36 @@ export function AdminView() {
     toggleUserSuspension,
     restoreContent,
     toggleArchiveQuest,
+    rankThresholds,
+    saveAdminRankThresholds,
+    resetAdminRankThresholds,
   } = useVibe();
 
   const canHover = useCanHover();
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [draftThresholds, setDraftThresholds] = useState<Record<RankTier, string>>(() => ({
+    bronze: String(rankThresholds.bronze),
+    silver: String(rankThresholds.silver),
+    gold: String(rankThresholds.gold),
+    platinum: String(rankThresholds.platinum),
+    diamond: String(rankThresholds.diamond),
+    master: String(rankThresholds.master),
+    vibeur: String(rankThresholds.vibeur),
+  }));
+  const [ranksSaving, setRanksSaving] = useState(false);
+  const [ranksError, setRanksError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDraftThresholds({
+      bronze: String(rankThresholds.bronze),
+      silver: String(rankThresholds.silver),
+      gold: String(rankThresholds.gold),
+      platinum: String(rankThresholds.platinum),
+      diamond: String(rankThresholds.diamond),
+      master: String(rankThresholds.master),
+      vibeur: String(rankThresholds.vibeur),
+    });
+  }, [rankThresholds]);
 
   const pendingReports = useMemo(
     () => reports.filter((r) => r.status === 'pending'),
@@ -93,8 +140,65 @@ export function AdminView() {
     { id: 'reports', label: `${t.admin.tabs.reports} (${pendingReports.length})` },
     { id: 'users', label: t.admin.tabs.users },
     { id: 'content', label: t.admin.tabs.content },
+    { id: 'ranks', label: t.admin.tabs.ranks },
     { id: 'logs', label: t.admin.tabs.logs },
   ];
+
+  const resolveThresholdError = (errorKey?: string, tier?: RankTier): string => {
+    const tierMeta = tier ? VIBE_RANK_METADATA.find((m) => m.tier === tier) : undefined;
+    const tierPrefix = tierMeta ? `${localize(tierMeta.label)} : ` : '';
+    switch (errorKey) {
+      case 'bronzeMustBeZero':
+        return t.admin.ranksConfig.errBronzeZero;
+      case 'thresholdsMustAscend':
+        return `${tierPrefix}${t.admin.ranksConfig.errMustAscend}`;
+      case 'thresholdTooHigh':
+        return `${tierPrefix}${t.admin.ranksConfig.errTooHigh}`;
+      case 'invalidThresholdNumber':
+        return `${tierPrefix}${t.admin.ranksConfig.errInvalidNumber}`;
+      default:
+        return t.admin.ranksConfig.saveError;
+    }
+  };
+
+  const handleSaveThresholds = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRanksError(null);
+    const parsed = {} as RankThresholdsMap;
+    for (const tier of RANK_TIER_ORDER) {
+      const rawVal = draftThresholds[tier]?.trim() ?? '';
+      const num = rawVal === '' ? NaN : Number(rawVal);
+      if (!Number.isFinite(num) || !Number.isInteger(num) || num < 0) {
+        setRanksError(resolveThresholdError('invalidThresholdNumber', tier));
+        return;
+      }
+      parsed[tier] = num;
+    }
+    const validation = validateRankThresholds(parsed);
+    if (!validation.ok) {
+      setRanksError(resolveThresholdError(validation.errorKey, validation.tier));
+      return;
+    }
+
+    setRanksSaving(true);
+    const res = await saveAdminRankThresholds(validation.thresholds);
+    setRanksSaving(false);
+    if (!res.ok) {
+      setRanksError(
+        res.errorKey ? resolveThresholdError(res.errorKey, res.tier) : res.error || t.admin.ranksConfig.saveError
+      );
+    }
+  };
+
+  const handleResetThresholds = async () => {
+    setRanksError(null);
+    setRanksSaving(true);
+    const res = await resetAdminRankThresholds();
+    setRanksSaving(false);
+    if (!res.ok) {
+      setRanksError(res.error || t.admin.ranksConfig.saveError);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -457,6 +561,136 @@ export function AdminView() {
               )}
             </section>
           </motion.div>
+        )}
+
+        {/* SIDEQUEST Rank Thresholds Configuration */}
+        {activeTab === 'ranks' && (
+          <motion.section
+            key="ranks"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={SPRING_ORGANIC}
+            className="vibe-card rounded-2xl p-5 sm:p-6 space-y-5 border-2 border-[#14141F]"
+          >
+            <div className="space-y-1">
+              <h2 className="font-display text-lg font-extrabold flex items-center gap-2">
+                <Award className="w-5 h-5 text-[#6E44FF]" aria-hidden="true" />
+                <span>{t.admin.ranksConfig.title}</span>
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300 max-w-2xl">
+                {t.admin.ranksConfig.subtitle}
+              </p>
+            </div>
+
+            {ranksError && (
+              <div
+                role="alert"
+                className="rounded-xl border-2 border-[#C81E4B] bg-[#FFE4EC] dark:bg-[#3A1724] px-3.5 py-2.5 text-xs font-bold text-[#9F1239] dark:text-[#FDA4AF] flex items-center gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{ranksError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSaveThresholds} className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {VIBE_RANK_METADATA.map((meta, idx) => {
+                  const colors = getTierColors(meta.tier);
+                  const isBronze = meta.tier === 'bronze';
+                  const nextMeta = VIBE_RANK_METADATA[idx + 1];
+                  const currNum = Number(draftThresholds[meta.tier]);
+                  const nextNum = nextMeta ? Number(draftThresholds[nextMeta.tier]) : null;
+                  const rangeLabel = Number.isInteger(currNum)
+                    ? nextNum !== null && Number.isInteger(nextNum) && nextNum > currNum
+                      ? `${currNum.toLocaleString()} – ${(nextNum - 1).toLocaleString()} XP`
+                      : nextMeta
+                      ? `${currNum.toLocaleString()} XP`
+                      : `${currNum.toLocaleString()} XP ${t.sidequest.xpThresholdPlus}`
+                    : '—';
+
+                  return (
+                    <div
+                      key={meta.tier}
+                      className="rounded-2xl border-2 border-[#14141F]/20 dark:border-white/15 bg-[#FAF7F2] dark:bg-[#141226] p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <RankTierInsignia tier={meta.tier} size="sm" />
+                          <div className="min-w-0">
+                            <p className="font-display text-sm font-extrabold truncate">
+                              {localize(meta.label)}
+                            </p>
+                            <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                              {t.admin.ranksConfig.rangePreviewLabel} : {rangeLabel}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full border ${colors.bg} ${colors.border} ${colors.text} text-[10px] font-extrabold shrink-0`}
+                        >
+                          #{meta.index + 1}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor={`rank-threshold-${meta.tier}`}
+                          className="block text-[11px] font-bold text-slate-700 dark:text-slate-200"
+                        >
+                          {t.admin.ranksConfig.minXpLabel}
+                        </label>
+                        <input
+                          id={`rank-threshold-${meta.tier}`}
+                          type="number"
+                          min={0}
+                          max={1000000}
+                          step={1}
+                          disabled={isBronze || ranksSaving}
+                          value={draftThresholds[meta.tier]}
+                          onChange={(e) => {
+                            setRanksError(null);
+                            setDraftThresholds((prev) => ({
+                              ...prev,
+                              [meta.tier]: e.target.value,
+                            }));
+                          }}
+                          className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-white dark:bg-[#1C1A32] font-mono text-sm font-bold tabular-nums text-[#14141F] dark:text-white disabled:opacity-60"
+                        />
+                        {isBronze && (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {t.admin.ranksConfig.bronzeLockedHint}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <button
+                  type="button"
+                  disabled={ranksSaving}
+                  onClick={handleResetThresholds}
+                  className="min-h-[44px] px-4 py-2 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-white dark:bg-[#1C1A32] hover:bg-slate-100 dark:hover:bg-white/10 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t.admin.ranksConfig.resetBtn}</span>
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={ranksSaving}
+                  className="vibe-btn-brutal min-h-[44px] px-5 py-2 rounded-xl bg-[#57E6B1] hover:bg-[#41d89f] text-[#14141F] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    {ranksSaving ? t.admin.ranksConfig.savingBtn : t.admin.ranksConfig.saveBtn}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </motion.section>
         )}
 
         {/* Moderation Audit Log */}

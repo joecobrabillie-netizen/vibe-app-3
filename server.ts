@@ -82,18 +82,33 @@ import {
 } from './src/db/collectiveQuests.ts';
 import type { CreateCollectiveQuestInput } from './src/logic/collectiveQuests.ts';
 import type { CreateSidequestInput } from './src/logic/sidequests.ts';
+import {
+  ensureAuthenticatedUserLeaderboardPresence,
+  getSidequestLeaderboardSnapshot,
+  syncUserCommunityMembershipInDb,
+} from './src/db/leaderboard.ts';
+import {
+  normalizeLeaderboardPeriod,
+  normalizeLeaderboardScope,
+} from './src/logic/leaderboard.ts';
+import {
+  getRankConfigFromDb,
+  resetRankThresholdsInDb,
+  updateRankThresholdsInDb,
+} from './src/db/ranks.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const BOOTSTRAPPED_ADMIN_EMAIL = 'joecobrabillie@gmail.com';
 const ALLOWED_DEMO_PROFILE_IDS = new Set(['user_maya', 'user_leo', 'user_sora']);
 const DEMO_PROFILE_CREATOR_INFO: Record<
   string,
   { name: string; username: string; xp: number; role: 'member' | 'admin' }
 > = {
-  user_maya: { name: 'Maya', username: 'maya.studio', xp: 2450, role: 'member' },
-  user_leo: { name: 'Léo', username: 'leo.skates', xp: 820, role: 'member' },
-  user_sora: { name: 'Sora', username: 'sora.admin', xp: 3400, role: 'admin' },
+  user_maya: { name: 'Maya', username: 'maya.studio', xp: 480, role: 'member' },
+  user_leo: { name: 'Léo', username: 'leo.skates', xp: 240, role: 'member' },
+  user_sora: { name: 'Sora', username: 'sora.mod', xp: 1240, role: 'admin' },
 };
 
 function parseDraftBody(body: unknown): ProfileCustomizationDraft | null {
@@ -1732,6 +1747,220 @@ async function startServer() {
     '/api/sidequests/demo/:profileId/:questId/collective/validate',
     withDemoCollective('validate')
   );
+
+  // --- SIDEQUEST LEADERBOARD ROUTES (Friends, Community, Global · Today / Week / Month / All-Time) ---
+  app.get('/api/sidequests/leaderboard/public', async (req, res) => {
+    try {
+      const scope = normalizeLeaderboardScope(req.query.scope);
+      const period = normalizeLeaderboardPeriod(req.query.period);
+      const communityId =
+        typeof req.query.communityId === 'string' ? req.query.communityId.trim() : null;
+      const snapshot = await getSidequestLeaderboardSnapshot({
+        viewerUid: null,
+        scope,
+        period,
+        communityId,
+      });
+      res.json({ snapshot });
+    } catch (error: unknown) {
+      console.error('GET /api/sidequests/leaderboard/public error:', error);
+      res.status(500).json({ error: 'Unable to load SIDEQUEST leaderboard.' });
+    }
+  });
+
+  app.get('/api/sidequests/leaderboard/me', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const scope = normalizeLeaderboardScope(req.query.scope);
+      const period = normalizeLeaderboardPeriod(req.query.period);
+      const communityId =
+        typeof req.query.communityId === 'string' ? req.query.communityId.trim() : null;
+
+      const existingProfile = await getUserProfileByUid(uid);
+      await ensureAuthenticatedUserLeaderboardPresence({
+        uid,
+        username: existingProfile?.username,
+        displayName: existingProfile?.displayName || req.user?.name,
+        avatarUrl: existingProfile?.avatarUrl,
+      });
+
+      const snapshot = await getSidequestLeaderboardSnapshot({
+        viewerUid: uid,
+        scope,
+        period,
+        communityId,
+      });
+      res.json({ snapshot });
+    } catch (error: unknown) {
+      console.error('GET /api/sidequests/leaderboard/me error:', error);
+      res.status(500).json({ error: 'Unable to load SIDEQUEST leaderboard.' });
+    }
+  });
+
+  app.post(
+    '/api/sidequests/leaderboard/me/communities',
+    requireAuth,
+    async (req: AuthRequest, res) => {
+      try {
+        const uid = req.user!.uid;
+        const body = (req.body ?? {}) as { communityId?: unknown; action?: unknown };
+        const communityId = typeof body.communityId === 'string' ? body.communityId.trim() : '';
+        const action = body.action === 'leave' ? 'leave' : body.action === 'join' ? 'join' : null;
+        if (!SAFE_ID_PATTERN.test(communityId) || !action) {
+          res.status(400).json({ error: 'Invalid community membership payload.' });
+          return;
+        }
+        const existingProfile = await getUserProfileByUid(uid);
+        await ensureAuthenticatedUserLeaderboardPresence({
+          uid,
+          username: existingProfile?.username,
+          displayName: existingProfile?.displayName || req.user?.name,
+          avatarUrl: existingProfile?.avatarUrl,
+        });
+        const joinedCommunityIds = await syncUserCommunityMembershipInDb(uid, communityId, action);
+        res.json({ joinedCommunityIds });
+      } catch (error: unknown) {
+        if (error instanceof Error && error.message === 'invalid_community') {
+          res.status(400).json({ error: 'Unknown community ID.' });
+          return;
+        }
+        console.error('POST /api/sidequests/leaderboard/me/communities error:', error);
+        res.status(500).json({ error: 'Unable to update community membership.' });
+      }
+    }
+  );
+
+  app.get('/api/sidequests/leaderboard/demo/:profileId', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const scope = normalizeLeaderboardScope(req.query.scope);
+      const period = normalizeLeaderboardPeriod(req.query.period);
+      const communityId =
+        typeof req.query.communityId === 'string' ? req.query.communityId.trim() : null;
+      const snapshot = await getSidequestLeaderboardSnapshot({
+        viewerUid: `demo:${profileId}`,
+        scope,
+        period,
+        communityId,
+      });
+      res.json({ snapshot });
+    } catch (error: unknown) {
+      console.error('GET /api/sidequests/leaderboard/demo error:', error);
+      res.status(500).json({ error: 'Unable to load demo SIDEQUEST leaderboard.' });
+    }
+  });
+
+  app.post('/api/sidequests/leaderboard/demo/:profileId/communities', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const body = (req.body ?? {}) as { communityId?: unknown; action?: unknown };
+      const communityId = typeof body.communityId === 'string' ? body.communityId.trim() : '';
+      const action = body.action === 'leave' ? 'leave' : body.action === 'join' ? 'join' : null;
+      if (!SAFE_ID_PATTERN.test(communityId) || !action) {
+        res.status(400).json({ error: 'Invalid community membership payload.' });
+        return;
+      }
+      const joinedCommunityIds = await syncUserCommunityMembershipInDb(
+        `demo:${profileId}`,
+        communityId,
+        action
+      );
+      res.json({ joinedCommunityIds });
+    } catch (error: unknown) {
+      if (error instanceof Error && error.message === 'invalid_community') {
+        res.status(400).json({ error: 'Unknown community ID.' });
+        return;
+      }
+      console.error('POST /api/sidequests/leaderboard/demo/communities error:', error);
+      res.status(500).json({ error: 'Unable to update demo community membership.' });
+    }
+  });
+
+  // --- SIDEQUEST RANK THRESHOLDS CONFIG ROUTES (Admin-configurable, Cloud SQL persisted) ---
+  app.get('/api/ranks/config', async (_req, res) => {
+    try {
+      const config = await getRankConfigFromDb();
+      res.json(config);
+    } catch (error: unknown) {
+      console.error('GET /api/ranks/config error:', error);
+      res.status(500).json({ error: 'Unable to load SIDEQUEST rank configuration.' });
+    }
+  });
+
+  app.put('/api/ranks/config/me', requireAuth, async (req: AuthRequest, res) => {
+    const user = req.user!;
+    const isAdmin =
+      (user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL && user.email_verified === true) ||
+      user.role === 'admin';
+    if (!isAdmin) {
+      res.status(403).json({ error: 'Forbidden: Admin role required.' });
+      return;
+    }
+
+    try {
+      const body = (req.body ?? {}) as { reset?: unknown; thresholds?: unknown };
+      if (body.reset === true) {
+        const result = await resetRankThresholdsInDb(user.uid);
+        res.json(result);
+        return;
+      }
+      const updated = await updateRankThresholdsInDb(body.thresholds, user.uid);
+      if (!updated.ok) {
+        res.status(400).json({
+          error: 'Invalid rank thresholds configuration.',
+          errorKey: updated.errorKey,
+          tier: updated.tier,
+        });
+        return;
+      }
+      res.json({ thresholds: updated.thresholds, updatedAt: updated.updatedAt });
+    } catch (error: unknown) {
+      console.error('PUT /api/ranks/config/me error:', error);
+      res.status(500).json({ error: 'Unable to save SIDEQUEST rank configuration.' });
+    }
+  });
+
+  app.put('/api/ranks/config/demo/:profileId', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    if (DEMO_PROFILE_CREATOR_INFO[profileId]?.role !== 'admin') {
+      res.status(403).json({ error: 'Forbidden: Admin role required to edit rank thresholds.' });
+      return;
+    }
+
+    try {
+      const body = (req.body ?? {}) as { reset?: unknown; thresholds?: unknown };
+      if (body.reset === true) {
+        const result = await resetRankThresholdsInDb(`demo:${profileId}`);
+        res.json(result);
+        return;
+      }
+      const updated = await updateRankThresholdsInDb(body.thresholds, `demo:${profileId}`);
+      if (!updated.ok) {
+        res.status(400).json({
+          error: 'Invalid rank thresholds configuration.',
+          errorKey: updated.errorKey,
+          tier: updated.tier,
+        });
+        return;
+      }
+      res.json({ thresholds: updated.thresholds, updatedAt: updated.updatedAt });
+    } catch (error: unknown) {
+      console.error('PUT /api/ranks/config/demo error:', error);
+      res.status(500).json({ error: 'Unable to save demo SIDEQUEST rank configuration.' });
+    }
+  });
 
   const isProd = process.env['NODE_ENV'] === 'production';
   const distDir = path.resolve(__dirname, 'dist');

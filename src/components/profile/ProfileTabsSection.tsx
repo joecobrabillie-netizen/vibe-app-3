@@ -86,6 +86,7 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
     reactToTarget,
     addComment,
     toggleCommunityMembership,
+    rankThresholds,
   } = useVibe();
 
   const canHover = useCanHover();
@@ -153,6 +154,7 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
           completedQuestsCount,
           postsCount: userPostsCount,
           joinedCommunitiesCount: currentUser.joinedCommunityIds.length,
+          rankThresholds,
         },
         unlockedBadgesMap
       ),
@@ -161,6 +163,7 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
       completedQuestsCount,
       userPostsCount,
       currentUser.joinedCommunityIds.length,
+      rankThresholds,
       unlockedBadgesMap,
     ]
   );

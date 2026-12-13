@@ -1,11 +1,13 @@
 import {
+  DEFAULT_RANK_THRESHOLDS,
   EXTREME_QUEST_XP,
   getLevelProgress,
   getRankFromXP,
   GRAND_QUEST_XP,
+  normalizeRankThresholds,
   POST_XP_REWARD,
   SMALL_QUEST_XP,
-  VIBEUR_CERTIFICATION_XP,
+  type RankThresholdsMap,
 } from './vibeRules.ts';
 
 export type BadgeRarity = 'rare' | 'epic' | 'legendary';
@@ -56,6 +58,7 @@ export interface ProgressionMetrics {
   completedQuestsCount: number;
   postsCount: number;
   joinedCommunitiesCount: number;
+  rankThresholds?: Partial<RankThresholdsMap>;
 }
 
 export interface ProgressionBadgeDefinition {
@@ -214,20 +217,23 @@ export const PROGRESSION_BADGES: readonly ProgressionBadgeDefinition[] = [
     iconKey: 'shield',
     title: { fr: 'Cap Argent', en: 'Silver Milestone' },
     description: {
-      fr: 'Tu as franchi la barre symbolique du rang Argent 1.',
-      en: 'You crossed the milestone into the Silver 1 rank tier.',
+      fr: 'Tu as franchi le seuil officiel du rang Argent sur SIDEQUEST.',
+      en: 'You crossed the official Silver rank threshold on SIDEQUEST.',
     },
     conditionLabel: {
-      fr: 'Cumuler au moins 1 200 XP réels',
-      en: 'Reach at least 1,200 real XP',
+      fr: 'Atteindre le rang Argent (500 XP par défaut)',
+      en: 'Reach the Silver rank (500 XP default)',
     },
-    evaluate: (m) => ({
-      unlocked: m.xp >= 1200,
-      current: Math.min(1200, m.xp),
-      target: 1200,
-      unitFr: 'XP',
-      unitEn: 'XP',
-    }),
+    evaluate: (m) => {
+      const silverTarget = normalizeRankThresholds(m.rankThresholds).silver;
+      return {
+        unlocked: m.xp >= silverTarget,
+        current: Math.min(silverTarget, m.xp),
+        target: silverTarget,
+        unitFr: 'XP',
+        unitEn: 'XP',
+      };
+    },
   },
 
   // LEGENDARY BADGES
@@ -306,16 +312,19 @@ export const PROGRESSION_BADGES: readonly ProgressionBadgeDefinition[] = [
       en: 'The supreme badge reserved for certified VIBEUR creators.',
     },
     conditionLabel: {
-      fr: 'Atteindre 10 000 XP et la certification VIBEUR',
-      en: 'Reach 10,000 XP and VIBEUR certification',
+      fr: 'Atteindre le rang ultime et la certification VIBEUR',
+      en: 'Reach the supreme VIBEUR rank and certification',
     },
-    evaluate: (m) => ({
-      unlocked: m.xp >= VIBEUR_CERTIFICATION_XP,
-      current: Math.min(VIBEUR_CERTIFICATION_XP, m.xp),
-      target: VIBEUR_CERTIFICATION_XP,
-      unitFr: 'XP',
-      unitEn: 'XP',
-    }),
+    evaluate: (m) => {
+      const vibeurTarget = normalizeRankThresholds(m.rankThresholds).vibeur;
+      return {
+        unlocked: m.xp >= vibeurTarget,
+        current: Math.min(vibeurTarget, m.xp),
+        target: vibeurTarget,
+        unitFr: 'XP',
+        unitEn: 'XP',
+      };
+    },
   },
 ] as const;
 
@@ -378,9 +387,12 @@ export interface ProgressionSummary {
   isCertified: boolean;
 }
 
-export function getProfileProgressionSummary(xp: number): ProgressionSummary {
+export function getProfileProgressionSummary(
+  xp: number,
+  thresholds: Partial<RankThresholdsMap> = DEFAULT_RANK_THRESHOLDS
+): ProgressionSummary {
   const levelInfo = getLevelProgress(xp);
-  const rankInfo = getRankFromXP(xp);
+  const rankInfo = getRankFromXP(xp, thresholds);
 
   return {
     level: levelInfo.level,

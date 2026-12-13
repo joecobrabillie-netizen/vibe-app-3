@@ -130,6 +130,7 @@ export interface TranslationDictionary {
     vibeurCertifiedBadge: string;
     vibeurBadgeAria: string;
     viewAllRanks: string;
+    openRanksPage: string;
     ranksDrawerTitle: string;
     ranksDrawerSubtitle: string;
     currentRankTag: string;
@@ -139,6 +140,31 @@ export interface TranslationDictionary {
     celebrationSubtitle: string;
     celebrationBadgeNotice: string;
     celebrationCta: string;
+    ranksPage: {
+      title: string;
+      subtitle: string;
+      backToQuests: string;
+      currentRankCardTitle: string;
+      nextRankCardTitle: string;
+      conditionsHeading: string;
+      rewardsHeading: string;
+      allRanksTitle: string;
+      allRanksSubtitle: string;
+      thresholdLabel: string;
+      rangeLabel: string;
+      xpToReachPrefix: string;
+      unlockedStatus: string;
+      currentStatus: string;
+      lockedStatus: string;
+      maxRankReachedTitle: string;
+      maxRankReachedDesc: string;
+      easyQuestsEquivalent: string;
+      grandQuestsEquivalent: string;
+      extremeQuestsEquivalent: string;
+      orPostsEquivalent: string;
+      totalXpLabel: string;
+      progressToNextLabel: string;
+    };
     collective: {
       badge: string;
       cadences: {
@@ -198,6 +224,52 @@ export interface TranslationDictionary {
       discussionPlaceholder: string;
       sendMessageBtn: string;
       joinToParticipateHint: string;
+    };
+    leaderboard: {
+      title: string;
+      subtitle: string;
+      scopesAriaLabel: string;
+      periodsAriaLabel: string;
+      communityFilterAriaLabel: string;
+      scopes: {
+        friends: string;
+        community: string;
+        global: string;
+      };
+      periods: {
+        today: string;
+        week: string;
+        month: string;
+        all: string;
+      };
+      periodRuleHint: string;
+      allTimeRuleHint: string;
+      allMyCommunities: string;
+      participantsSuffix: string;
+      yourPositionTitle: string;
+      yourPositionNotRanked: string;
+      podiumFirst: string;
+      podiumSecond: string;
+      podiumThird: string;
+      colPosition: string;
+      colMember: string;
+      colRank: string;
+      colPeriodXp: string;
+      colAllTimeXp: string;
+      totalXpPrefix: string;
+      youBadge: string;
+      friendBadge: string;
+      loadingLabel: string;
+      emptyFriendsTitle: string;
+      emptyFriendsDesc: string;
+      emptyCommunityTitle: string;
+      emptyCommunityDesc: string;
+      emptyGlobalTitle: string;
+      emptyGlobalDesc: string;
+      guestPrivateTitle: string;
+      guestPrivateDesc: string;
+      errorLoad: string;
+      retryBtn: string;
     };
   };
   vibe: {
@@ -559,7 +631,26 @@ export interface TranslationDictionary {
       reports: string;
       users: string;
       content: string;
+      ranks: string;
       logs: string;
+    };
+    ranksConfig: {
+      title: string;
+      subtitle: string;
+      bronzeLockedHint: string;
+      minXpLabel: string;
+      rangePreviewLabel: string;
+      saveBtn: string;
+      savingBtn: string;
+      resetBtn: string;
+      savedToast: string;
+      resetToast: string;
+      forbiddenError: string;
+      saveError: string;
+      errInvalidNumber: string;
+      errBronzeZero: string;
+      errMustAscend: string;
+      errTooHigh: string;
     };
     kpiUsers: string;
     kpiPendingReports: string;
@@ -1006,17 +1097,43 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       maxRankLabel: 'Rang maximum atteint · Statut certifié actif',
       vibeurGoalLabel: 'Certification VIBEUR',
       vibeurCertifiedBadge: 'VIBEUR CERTIFIÉ',
-      vibeurBadgeAria: 'Certifié VIBEUR (10 000+ XP)',
-      viewAllRanks: 'Voir tous les rangs (Bronze 1 → VIBEUR)',
-      ranksDrawerTitle: 'Grille officielle des 13 rangs',
-      ranksDrawerSubtitle: 'Valide des quêtes Faciles (+5 XP), Moyennes/Difficiles (+25 XP) et Extrêmes (+50 XP) pour décrocher la certification VIBEUR à 10 000 XP.',
+      vibeurBadgeAria: 'Certifié VIBEUR',
+      viewAllRanks: 'Voir tous les rangs (Bronze → VIBEUR)',
+      openRanksPage: 'Page des rangs',
+      ranksDrawerTitle: 'Progression officielle des 7 rangs',
+      ranksDrawerSubtitle: 'Valide des quêtes Faciles (+5 XP), Moyennes/Difficiles (+25 XP) et Extrêmes (+50 XP) pour gravir les 7 rangs jusqu’à VIBEUR.',
       currentRankTag: 'Rang actuel',
       reachedRankTag: 'Atteint',
-      xpThresholdPlus: '10 000 XP et +',
+      xpThresholdPlus: 'et +',
       celebrationTitle: 'Félicitations ! Tu es certifié VIBEUR',
-      celebrationSubtitle: 'Tu as franchi le cap des 10 000 XP sur SIDEQUEST et débloqué le rang suprême.',
+      celebrationSubtitle: 'Tu as franchi le palier ultime sur SIDEQUEST et débloqué le rang suprême.',
       celebrationBadgeNotice: 'Ton badge lumineux VIBEUR Certifié s’affiche désormais à côté de ton nom sur tout VIBE.',
       celebrationCta: 'Continuer l’aventure',
+      ranksPage: {
+        title: 'Rangs & Progression SIDEQUEST',
+        subtitle: 'Consulte les 7 rangs officiels, ton palier actuel, les récompenses de progression et les conditions exactes pour passer au rang supérieur.',
+        backToQuests: 'Retour à SIDEQUEST',
+        currentRankCardTitle: 'Ton rang actuel',
+        nextRankCardTitle: 'Objectif : prochain rang',
+        conditionsHeading: 'Conditions pour atteindre le prochain rang',
+        rewardsHeading: 'Récompenses débloquées',
+        allRanksTitle: 'Les 7 rangs officiels SIDEQUEST',
+        allRanksSubtitle: 'Les seuils sont synchronisés en direct avec ton profil, le classement et la console d’administration.',
+        thresholdLabel: 'Seuil d’XP',
+        rangeLabel: 'Plage',
+        xpToReachPrefix: 'Encore',
+        unlockedStatus: 'Palier atteint',
+        currentStatus: 'Rang actuel',
+        lockedStatus: 'À débloquer',
+        maxRankReachedTitle: 'Rang suprême VIBEUR atteint !',
+        maxRankReachedDesc: 'Tu as débloqué tous les rangs SIDEQUEST ainsi que toutes les récompenses associées.',
+        easyQuestsEquivalent: 'quêtes Faciles (+5 XP)',
+        grandQuestsEquivalent: 'grands défis (+25 XP)',
+        extremeQuestsEquivalent: 'défis Extrêmes (+50 XP)',
+        orPostsEquivalent: 'ou publications VIBE (+25 XP, max 100 XP/jour)',
+        totalXpLabel: 'XP cumulés',
+        progressToNextLabel: 'Progression du palier',
+      },
       collective: {
         badge: 'Quête collective',
         cadences: {
@@ -1076,6 +1193,52 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         discussionPlaceholder: 'Écrire un message à l’équipe…',
         sendMessageBtn: 'Envoyer',
         joinToParticipateHint: 'Rejoins cette équipe collective pour contribuer, inviter des membres et discuter.',
+      },
+      leaderboard: {
+        title: 'Classement SIDEQUEST',
+        subtitle: 'Compare ta progression sur la période choisie avec tes amis, ta communauté et tout VIBE.',
+        scopesAriaLabel: 'Type de classement SIDEQUEST',
+        periodsAriaLabel: 'Période du classement',
+        communityFilterAriaLabel: 'Filtrer par communauté',
+        scopes: {
+          friends: 'Entre amis',
+          community: 'Ma communauté',
+          global: 'Général VIBE',
+        },
+        periods: {
+          today: 'Aujourd’hui',
+          week: 'Cette semaine',
+          month: 'Ce mois-ci',
+          all: 'Depuis toujours',
+        },
+        periodRuleHint: 'Trié strictement par XP gagnés sur la période sélectionnée.',
+        allTimeRuleHint: 'Trié par XP cumulés depuis le début.',
+        allMyCommunities: 'Toutes mes communautés',
+        participantsSuffix: 'classés',
+        yourPositionTitle: 'Ta position actuelle',
+        yourPositionNotRanked: 'Tu n’apparais pas encore dans ce classement.',
+        podiumFirst: '1er',
+        podiumSecond: '2e',
+        podiumThird: '3e',
+        colPosition: 'Position',
+        colMember: 'Membre',
+        colRank: 'Rang',
+        colPeriodXp: 'XP sur la période',
+        colAllTimeXp: 'XP totaux',
+        totalXpPrefix: 'Total :',
+        youBadge: 'Toi',
+        friendBadge: 'Ami(e)',
+        loadingLabel: 'Calcul du classement en cours…',
+        emptyFriendsTitle: 'Aucun ami classé pour le moment',
+        emptyFriendsDesc: 'Ajoute des créatifs en ami ou accomplis des quêtes pour lancer le défi entre amis.',
+        emptyCommunityTitle: 'Aucune communauté active',
+        emptyCommunityDesc: 'Rejoins au moins une communauté dans VIBE pour comparer ta progression avec ses membres.',
+        emptyGlobalTitle: 'Aucun membre classé',
+        emptyGlobalDesc: 'Valide une quête SIDEQUEST pour inaugurer le classement.',
+        guestPrivateTitle: 'Classement réservé aux membres connectés',
+        guestPrivateDesc: 'Connecte-toi ou choisis un profil pour consulter le classement entre amis et par communauté.',
+        errorLoad: 'Impossible de charger le classement SIDEQUEST pour le moment.',
+        retryBtn: 'Réessayer',
       },
     },
     vibe: {
@@ -1453,7 +1616,26 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         reports: 'Signalements',
         users: 'Utilisateurs',
         content: 'Contenus & Quêtes',
+        ranks: 'Rangs SIDEQUEST',
         logs: 'Historique',
+      },
+      ranksConfig: {
+        title: 'Configuration des seuils de rangs SIDEQUEST',
+        subtitle: 'Ajuste les seuils d’XP de chaque rang. Les nouveaux paliers s’appliquent immédiatement au profil, à SIDEQUEST et aux classements.',
+        bronzeLockedHint: 'Palier de départ fixe (0 XP)',
+        minXpLabel: 'Seuil minimum (XP)',
+        rangePreviewLabel: 'Plage active',
+        saveBtn: 'Enregistrer les seuils',
+        savingBtn: 'Enregistrement…',
+        resetBtn: 'Réinitialiser par défaut',
+        savedToast: 'Seuils de rangs enregistrés et synchronisés !',
+        resetToast: 'Seuils par défaut restaurés.',
+        forbiddenError: 'Action réservée à un administrateur vérifié.',
+        saveError: 'Impossible d’enregistrer les seuils de rangs.',
+        errInvalidNumber: 'Chaque seuil doit être un entier positif ou nul.',
+        errBronzeZero: 'Le seuil du rang Bronze doit rester à 0 XP.',
+        errMustAscend: 'Chaque rang doit avoir un seuil strictement supérieur au rang précédent.',
+        errTooHigh: 'Le seuil maximal autorisé est 1 000 000 XP.',
       },
       kpiUsers: 'Comptes actifs',
       kpiPendingReports: 'Signalements en attente',
@@ -1912,17 +2094,43 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       maxRankLabel: 'Maximum rank reached · Certified status active',
       vibeurGoalLabel: 'VIBEUR Certification',
       vibeurCertifiedBadge: 'VIBEUR CERTIFIED',
-      vibeurBadgeAria: 'VIBEUR Certified (10,000+ XP)',
-      viewAllRanks: 'View all ranks (Bronze 1 → VIBEUR)',
-      ranksDrawerTitle: 'Official 13-Rank Ladder',
-      ranksDrawerSubtitle: 'Complete Easy (+5 XP), Medium/Hard (+25 XP), and Extreme (+50 XP) quests to unlock VIBEUR certification at 10,000 XP.',
+      vibeurBadgeAria: 'VIBEUR Certified',
+      viewAllRanks: 'View all ranks (Bronze → VIBEUR)',
+      openRanksPage: 'Ranks page',
+      ranksDrawerTitle: 'Official 7-Rank Ladder',
+      ranksDrawerSubtitle: 'Complete Easy (+5 XP), Medium/Hard (+25 XP), and Extreme (+50 XP) quests to climb all 7 ranks up to VIBEUR.',
       currentRankTag: 'Current rank',
       reachedRankTag: 'Reached',
-      xpThresholdPlus: '10,000+ XP',
+      xpThresholdPlus: '+',
       celebrationTitle: 'Congratulations! You are VIBEUR Certified',
-      celebrationSubtitle: 'You crossed 10,000 XP on SIDEQUEST and unlocked the highest community rank.',
+      celebrationSubtitle: 'You crossed the ultimate SIDEQUEST milestone and unlocked the highest community rank.',
       celebrationBadgeNotice: 'Your glowing VIBEUR Certified checkmark now shines next to your name across VIBE.',
       celebrationCta: 'Keep creating',
+      ranksPage: {
+        title: 'SIDEQUEST Ranks & Progression',
+        subtitle: 'Explore all 7 official ranks, your current tier, progression rewards, and exact conditions to reach the next rank.',
+        backToQuests: 'Back to SIDEQUEST',
+        currentRankCardTitle: 'Your current rank',
+        nextRankCardTitle: 'Next rank target',
+        conditionsHeading: 'Conditions to reach the next rank',
+        rewardsHeading: 'Progression rewards',
+        allRanksTitle: 'All 7 official SIDEQUEST ranks',
+        allRanksSubtitle: 'Thresholds stay synced live across your profile, leaderboards, and the Admin console.',
+        thresholdLabel: 'XP threshold',
+        rangeLabel: 'Range',
+        xpToReachPrefix: 'Need',
+        unlockedStatus: 'Unlocked',
+        currentStatus: 'Current rank',
+        lockedStatus: 'Locked',
+        maxRankReachedTitle: 'Supreme VIBEUR rank unlocked!',
+        maxRankReachedDesc: 'You unlocked every SIDEQUEST tier and all associated progression rewards.',
+        easyQuestsEquivalent: 'Easy quests (+5 XP)',
+        grandQuestsEquivalent: 'Grand challenges (+25 XP)',
+        extremeQuestsEquivalent: 'Extreme challenges (+50 XP)',
+        orPostsEquivalent: 'or VIBE posts (+25 XP, max 100 XP/day)',
+        totalXpLabel: 'Total XP',
+        progressToNextLabel: 'Tier progress',
+      },
       collective: {
         badge: 'Collective quest',
         cadences: {
@@ -1982,6 +2190,52 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         discussionPlaceholder: 'Write a message to your team…',
         sendMessageBtn: 'Send',
         joinToParticipateHint: 'Join this collective team to contribute, invite members, and chat.',
+      },
+      leaderboard: {
+        title: 'SIDEQUEST Leaderboard',
+        subtitle: 'Compare your XP earned in the selected window with friends, your community, and all of VIBE.',
+        scopesAriaLabel: 'SIDEQUEST leaderboard scope',
+        periodsAriaLabel: 'Leaderboard time period',
+        communityFilterAriaLabel: 'Filter by community',
+        scopes: {
+          friends: 'Friends',
+          community: 'My community',
+          global: 'VIBE Global',
+        },
+        periods: {
+          today: 'Today',
+          week: 'This week',
+          month: 'This month',
+          all: 'All time',
+        },
+        periodRuleHint: 'Ranked strictly by XP earned within the selected period.',
+        allTimeRuleHint: 'Ranked by cumulative lifetime XP.',
+        allMyCommunities: 'All my communities',
+        participantsSuffix: 'ranked',
+        yourPositionTitle: 'Your current position',
+        yourPositionNotRanked: 'You are not in this leaderboard yet.',
+        podiumFirst: '1st',
+        podiumSecond: '2nd',
+        podiumThird: '3rd',
+        colPosition: 'Position',
+        colMember: 'Member',
+        colRank: 'Rank',
+        colPeriodXp: 'Period XP',
+        colAllTimeXp: 'Total XP',
+        totalXpPrefix: 'Total:',
+        youBadge: 'You',
+        friendBadge: 'Friend',
+        loadingLabel: 'Computing live rankings…',
+        emptyFriendsTitle: 'No ranked friends yet',
+        emptyFriendsDesc: 'Connect with friends or complete quests to start competing together.',
+        emptyCommunityTitle: 'No active community joined',
+        emptyCommunityDesc: 'Join a community in VIBE to compare your progress with fellow members.',
+        emptyGlobalTitle: 'No ranked members yet',
+        emptyGlobalDesc: 'Complete a SIDEQUEST mission to kick off the rankings.',
+        guestPrivateTitle: 'Sign in for personal leaderboards',
+        guestPrivateDesc: 'Sign in or select a profile to view friends and community leaderboards.',
+        errorLoad: 'Unable to load the SIDEQUEST leaderboard right now.',
+        retryBtn: 'Retry',
       },
     },
     vibe: {
@@ -2359,7 +2613,26 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         reports: 'Reports',
         users: 'Users',
         content: 'Content & Quests',
+        ranks: 'SIDEQUEST Ranks',
         logs: 'Audit Log',
+      },
+      ranksConfig: {
+        title: 'SIDEQUEST Rank Thresholds Configuration',
+        subtitle: 'Customize XP thresholds for each tier. Updates immediately recalculate ranks across profiles, SIDEQUEST, and leaderboards.',
+        bronzeLockedHint: 'Fixed starting tier (0 XP)',
+        minXpLabel: 'Minimum threshold (XP)',
+        rangePreviewLabel: 'Active range',
+        saveBtn: 'Save thresholds',
+        savingBtn: 'Saving…',
+        resetBtn: 'Reset to defaults',
+        savedToast: 'Rank thresholds saved and synced!',
+        resetToast: 'Default thresholds restored.',
+        forbiddenError: 'Admin authorization required.',
+        saveError: 'Unable to save rank thresholds.',
+        errInvalidNumber: 'Each threshold must be a non-negative whole integer.',
+        errBronzeZero: 'Bronze threshold must stay at 0 XP.',
+        errMustAscend: 'Each tier threshold must be strictly greater than the previous tier.',
+        errTooHigh: 'Maximum allowed threshold is 1,000,000 XP.',
       },
       kpiUsers: 'Active accounts',
       kpiPendingReports: 'Pending reports',

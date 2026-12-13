@@ -28,11 +28,12 @@ import {
 import {
   evaluateUnlockedAchievements,
   getRankFromXP,
-  VIBEUR_CERTIFICATION_XP,
 } from '../../logic/vibeRules';
 import { QuestScope } from '../../types/vibe';
 import { RanksDrawerModal } from '../modals/RanksDrawerModal';
 import { QuestDetailsView } from '../sidequest/QuestDetailsView';
+import { SidequestLeaderboardSection } from '../sidequest/SidequestLeaderboardSection';
+import { SidequestRanksPage } from '../sidequest/SidequestRanksPage';
 import { SafeImage } from '../ui/SafeImage';
 import { getTierColors, RankTierInsignia, VibeurBadge } from '../ui/VibeurBadge';
 import {
@@ -76,6 +77,9 @@ export function SidequestView() {
     joinCollectiveTeam,
     respondCollectiveInvite,
     openCreateFor,
+    rankThresholds,
+    sidequestRanksPageOpen,
+    setSidequestRanksPageOpen,
   } = useVibe();
 
   const canHover = useCanHover();
@@ -100,10 +104,10 @@ export function SidequestView() {
   );
 
   useEffect(() => {
-    if (selectedQuestId && typeof window !== 'undefined') {
+    if ((selectedQuestId || sidequestRanksPageOpen) && typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
-  }, [selectedQuestId]);
+  }, [selectedQuestId, sidequestRanksPageOpen]);
 
   const activeCandidates = useMemo(() => {
     const active = quests.filter((q) => {
@@ -195,7 +199,7 @@ export function SidequestView() {
     [achievements, currentUser.xp, completedCount, userPostsCount]
   );
 
-  const rankStatus = getRankFromXP(currentUser.xp);
+  const rankStatus = getRankFromXP(currentUser.xp, rankThresholds);
   const tierColors = getTierColors(rankStatus.currentRank.tier);
   const vibePoints = currentUser.xp * 5;
   const timerPercent = Math.min(99, Math.max(64, Math.round(((900 - secondsLeft) / 900) * 100) + 22));
@@ -251,6 +255,14 @@ export function SidequestView() {
     setFeaturedOffset((prev) => prev + 1);
     setSecondsLeft(522);
   };
+
+  if (sidequestRanksPageOpen) {
+    return (
+      <SidequestRanksPage
+        onBack={() => setSidequestRanksPageOpen(false)}
+      />
+    );
+  }
 
   if (selectedQuest) {
     return (
@@ -429,7 +441,7 @@ export function SidequestView() {
                   <span>{t.sidequest.vibeurGoalLabel}</span>
                 </span>
                 <span className="font-mono tabular-nums text-[#14141F] dark:text-white">
-                  {rankStatus.xp.toLocaleString()} / {VIBEUR_CERTIFICATION_XP.toLocaleString()} XP
+                  {rankStatus.xp.toLocaleString()} / {rankStatus.vibeurThreshold.toLocaleString()} XP
                 </span>
               </div>
               <div className="h-2 w-full rounded-full bg-[#1C1A32]/15 dark:bg-white/10 overflow-hidden">
@@ -480,7 +492,7 @@ export function SidequestView() {
 
               <button
                 type="button"
-                onClick={() => setRanksDrawerOpen(true)}
+                onClick={() => setSidequestRanksPageOpen(true)}
                 className="min-h-[44px] min-w-[44px] px-3.5 py-1.5 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-[#FFF0A6] hover:bg-[#ffe770] dark:bg-[#2A2313] dark:hover:bg-[#3A301A] text-[#14141F] dark:text-[#FDE68A] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[2px_2px_0_#14141F] dark:shadow-[2px_2px_0_rgba(0,0,0,0.6)] transition-[color,background-color,border-color,transform] duration-100 cursor-pointer touch-manipulation active:scale-95"
               >
                 <Layers className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1040,6 +1052,9 @@ export function SidequestView() {
         </motion.div>
       )}
 
+      {/* SIDEQUEST Leaderboards (Friends · Community · Global) */}
+      <SidequestLeaderboardSection />
+
       {/* Achievement Badges */}
       <section className="space-y-3 pt-2">
         <h2 className="font-display text-lg font-bold flex items-center gap-2">
@@ -1084,10 +1099,11 @@ export function SidequestView() {
         </motion.div>
       </section>
 
-      {/* Slide-Over 13-Rank Ladder Drawer */}
+      {/* Slide-Over 7-Rank Ladder Drawer */}
       <RanksDrawerModal
         isOpen={ranksDrawerOpen}
         onClose={() => setRanksDrawerOpen(false)}
+        onOpenFullPage={() => setSidequestRanksPageOpen(true)}
       />
     </motion.div>
   );
