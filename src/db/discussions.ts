@@ -417,7 +417,12 @@ export async function getUserNotificationsInDb(
     );
     return rows.map((r) => ({
       id: r.id,
-      type: r.type === 'comment_reply' ? 'comment_reply' : 'discussion_reply',
+      type:
+        r.type === 'comment_reply' ||
+        r.type === 'event_reminder' ||
+        r.type === 'event_published'
+          ? r.type
+          : 'discussion_reply',
       discussionId: r.discussionId,
       commentId: r.commentId,
       actorId: r.actorUid,

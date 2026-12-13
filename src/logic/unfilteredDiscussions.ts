@@ -138,7 +138,7 @@ export interface ServerDiscussionPayload {
 
 export interface ServerNotificationPayload {
   id: string;
-  type: 'discussion_reply' | 'comment_reply';
+  type: 'discussion_reply' | 'comment_reply' | 'event_reminder' | 'event_published';
   discussionId: string;
   commentId: string;
   actorId: string;

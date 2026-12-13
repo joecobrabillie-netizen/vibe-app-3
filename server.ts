@@ -96,6 +96,34 @@ import {
   resetRankThresholdsInDb,
   updateRankThresholdsInDb,
 } from './src/db/ranks.ts';
+import {
+  deleteDiscoverSearchHistoryInDb,
+  getCommunityDetailInDb,
+  getDiscoverRecommendationsInDb,
+  getDiscoverSearchHistoryInDb,
+  recordDiscoverSearchHistoryInDb,
+  searchDiscoverInDb,
+  SEED_DISCOVER_COMMUNITIES,
+  toggleCommunityEventRsvpInDb,
+} from './src/db/discover.ts';
+import {
+  DISCOVER_PAGE_SIZE,
+  normalizeDiscoverCategory,
+  type DiscoverRecommendationSectionId,
+  type DiscoverSearchEntityKind,
+} from './src/logic/discover.ts';
+import {
+  getDiscoverEventDetailInDb,
+  listDiscoverEventsInDb,
+  publishCommunityEventInDb,
+  upsertEventReminderInDb,
+} from './src/db/discoverEvents.ts';
+import {
+  normalizeEventType,
+  normalizeEventTypeFilter,
+  normalizeReminderLeadMinutes,
+  type PublishEventInput,
+} from './src/logic/discoverEvents.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1810,6 +1838,22 @@ async function startServer() {
           res.status(400).json({ error: 'Invalid community membership payload.' });
           return;
         }
+        if (action === 'join') {
+          const targetComm = SEED_DISCOVER_COMMUNITIES.find((c) => c.id === communityId);
+          if (targetComm && !targetComm.isMinorSafe) {
+            const safetyRec = await getUserSafetyRecord(uid);
+            const viewerAgeGroup = safetyRec.storedBirthDate
+              ? getAgeGroup(safetyRec.storedBirthDate).ageGroup
+              : '15-17';
+            if (viewerAgeGroup === '15-17') {
+              res.status(403).json({
+                error: '18+ communities cannot be joined under minor protection.',
+                code: 'forbidden_minor',
+              });
+              return;
+            }
+          }
+        }
         const existingProfile = await getUserProfileByUid(uid);
         await ensureAuthenticatedUserLeaderboardPresence({
           uid,
@@ -1867,6 +1911,20 @@ async function startServer() {
       if (!SAFE_ID_PATTERN.test(communityId) || !action) {
         res.status(400).json({ error: 'Invalid community membership payload.' });
         return;
+      }
+      if (action === 'join') {
+        const targetComm = SEED_DISCOVER_COMMUNITIES.find((c) => c.id === communityId);
+        if (targetComm && !targetComm.isMinorSafe) {
+          const birthDate = DEMO_AUTHORITATIVE_BIRTHDATES[profileId];
+          const viewerAgeGroup = birthDate ? getAgeGroup(birthDate).ageGroup : '15-17';
+          if (viewerAgeGroup === '15-17') {
+            res.status(403).json({
+              error: '18+ communities cannot be joined under minor protection.',
+              code: 'forbidden_minor',
+            });
+            return;
+          }
+        }
       }
       const joinedCommunityIds = await syncUserCommunityMembershipInDb(
         `demo:${profileId}`,
@@ -1959,6 +2017,772 @@ async function startServer() {
     } catch (error: unknown) {
       console.error('PUT /api/ranks/config/demo error:', error);
       res.status(500).json({ error: 'Unable to save demo SIDEQUEST rank configuration.' });
+    }
+  });
+
+  // --- DISCOVER ROUTES (Dynamic multi-entity search, search history, personalized recommendations, community detail & RSVPs) ---
+  const resolveAuthDiscoverViewer = async (req: AuthRequest) => {
+    const uid = req.user!.uid;
+    const [existingProfile, safetyRec] = await Promise.all([
+      getUserProfileByUid(uid),
+      getUserSafetyRecord(uid),
+    ]);
+    const displayName = existingProfile?.displayName || req.user?.name || 'Membre VIBE';
+    await ensureAuthenticatedUserLeaderboardPresence({
+      uid,
+      username: existingProfile?.username,
+      displayName,
+      avatarUrl: existingProfile?.avatarUrl,
+    });
+    const viewerAgeGroup = safetyRec.storedBirthDate
+      ? getAgeGroup(safetyRec.storedBirthDate).ageGroup
+      : ('15-17' as const);
+    return { uid, displayName, viewerAgeGroup };
+  };
+
+  const resolveDemoDiscoverViewer = (profileId: string) => {
+    const birthDate = DEMO_AUTHORITATIVE_BIRTHDATES[profileId];
+    const viewerAgeGroup = birthDate ? getAgeGroup(birthDate).ageGroup : ('15-17' as const);
+    const displayName = DEMO_PROFILE_CREATOR_INFO[profileId]?.name ?? 'Membre VIBE';
+    return { uid: `demo:${profileId}`, displayName, viewerAgeGroup };
+  };
+
+  const parseRecommendationsQuery = (query: express.Request['query']) => {
+    const category = normalizeDiscoverCategory(query.category);
+    const refreshSeedRaw = Number(query.refreshSeed);
+    const refreshSeed = Number.isFinite(refreshSeedRaw)
+      ? Math.max(1, Math.floor(refreshSeedRaw))
+      : 1;
+    const limitRaw = Number(query.limit);
+    const limit = Number.isFinite(limitRaw)
+      ? Math.max(1, Math.min(12, Math.floor(limitRaw)))
+      : DISCOVER_PAGE_SIZE;
+    const fallbackInterestIds =
+      typeof query.fallbackInterestIds === 'string' && query.fallbackInterestIds.trim()
+        ? query.fallbackInterestIds
+            .split(',')
+            .map((s) => s.trim())
+            .filter((s) => SAFE_ID_PATTERN.test(s))
+            .slice(0, 12)
+        : undefined;
+    const sectionOffsets: Partial<Record<DiscoverRecommendationSectionId, number>> = {};
+    const sectionKeys: DiscoverRecommendationSectionId[] = [
+      'recommended',
+      'popular',
+      'new',
+      'active',
+      'friends',
+    ];
+    for (const sec of sectionKeys) {
+      const val = Number(query[`${sec}Offset`]);
+      if (Number.isFinite(val) && val >= 0) {
+        sectionOffsets[sec] = Math.floor(val);
+      }
+    }
+    return { category, refreshSeed, limit, fallbackInterestIds, sectionOffsets };
+  };
+
+  const parseSearchParams = (query: express.Request['query']) => {
+    const rawQuery = typeof query.q === 'string' ? query.q.trim().slice(0, 80) : '';
+    const category = normalizeDiscoverCategory(query.category);
+    const limitRaw = Number(query.limit);
+    const limitPerType = Number.isFinite(limitRaw)
+      ? Math.max(1, Math.min(12, Math.floor(limitRaw)))
+      : 6;
+    return { rawQuery, category, limitPerType };
+  };
+
+  app.get('/api/discover/public/recommendations', async (req, res) => {
+    try {
+      const params = parseRecommendationsQuery(req.query);
+      const recommendations = await getDiscoverRecommendationsInDb({
+        viewerUid: null,
+        viewerAgeGroup: '15-17',
+        ...params,
+      });
+      res.json({ recommendations });
+    } catch (error: unknown) {
+      console.error('GET /api/discover/public/recommendations error:', error);
+      res.status(500).json({ error: 'Unable to load Discover recommendations.' });
+    }
+  });
+
+  app.get('/api/discover/me/recommendations', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const viewer = await resolveAuthDiscoverViewer(req);
+      const params = parseRecommendationsQuery(req.query);
+      const recommendations = await getDiscoverRecommendationsInDb({
+        viewerUid: viewer.uid,
+        viewerAgeGroup: viewer.viewerAgeGroup,
+        ...params,
+      });
+      res.json({ recommendations });
+    } catch (error: unknown) {
+      console.error('GET /api/discover/me/recommendations error:', error);
+      res.status(500).json({ error: 'Unable to load Discover recommendations.' });
+    }
+  });
+
+  app.get('/api/discover/demo/:profileId/recommendations', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const viewer = resolveDemoDiscoverViewer(profileId);
+      const params = parseRecommendationsQuery(req.query);
+      const recommendations = await getDiscoverRecommendationsInDb({
+        viewerUid: viewer.uid,
+        viewerAgeGroup: viewer.viewerAgeGroup,
+        ...params,
+      });
+      res.json({ recommendations });
+    } catch (error: unknown) {
+      console.error('GET /api/discover/demo/recommendations error:', error);
+      res.status(500).json({ error: 'Unable to load demo Discover recommendations.' });
+    }
+  });
+
+  app.get('/api/discover/public/search', async (req, res) => {
+    try {
+      const params = parseSearchParams(req.query);
+      const results = await searchDiscoverInDb({
+        viewerUid: null,
+        viewerAgeGroup: '15-17',
+        ...params,
+      });
+      res.json({ results });
+    } catch (error: unknown) {
+      console.error('GET /api/discover/public/search error:', error);
+      res.status(500).json({ error: 'Unable to search Discover.' });
+    }
+  });
+
+  app.get('/api/discover/me/search', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const viewer = await resolveAuthDiscoverViewer(req);
+      const params = parseSearchParams(req.query);
+      const results = await searchDiscoverInDb({
+        viewerUid: viewer.uid,
+        viewerAgeGroup: viewer.viewerAgeGroup,
+        ...params,
+      });
+      res.json({ results });
+    } catch (error: unknown) {
+      console.error('GET /api/discover/me/search error:', error);
+      res.status(500).json({ error: 'Unable to search Discover.' });
+    }
+  });
+
+  app.get('/api/discover/demo/:profileId/search', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const viewer = resolveDemoDiscoverViewer(profileId);
+      const params = parseSearchParams(req.query);
+      const results = await searchDiscoverInDb({
+        viewerUid: viewer.uid,
+        viewerAgeGroup: viewer.viewerAgeGroup,
+        ...params,
+      });
+      res.json({ results });
+    } catch (error: unknown) {
+      console.error('GET /api/discover/demo/search error:', error);
+      res.status(500).json({ error: 'Unable to search demo Discover.' });
+    }
+  });
+
+  app.get('/api/discover/me/history', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const history = await getDiscoverSearchHistoryInDb(req.user!.uid);
+      res.json({ history });
+    } catch (error: unknown) {
+      console.error('GET /api/discover/me/history error:', error);
+      res.status(500).json({ error: 'Unable to load search history.' });
+    }
+  });
+
+  app.post('/api/discover/me/history', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const body = (req.body ?? {}) as {
+        query?: unknown;
+        kind?: unknown;
+        targetId?: unknown;
+      };
+      const query = typeof body.query === 'string' ? body.query.trim() : '';
+      if (query.length < 2) {
+        const history = await getDiscoverSearchHistoryInDb(req.user!.uid);
+        res.json({ history });
+        return;
+      }
+      const kind = (typeof body.kind === 'string' ? body.kind : 'query') as
+        | DiscoverSearchEntityKind
+        | 'query';
+      const targetId =
+        typeof body.targetId === 'string' && SAFE_ID_PATTERN.test(body.targetId.trim())
+          ? body.targetId.trim()
+          : null;
+      const history = await recordDiscoverSearchHistoryInDb({
+        uid: req.user!.uid,
+        query,
+        kind,
+        targetId,
+      });
+      res.status(201).json({ history });
+    } catch (error: unknown) {
+      console.error('POST /api/discover/me/history error:', error);
+      res.status(500).json({ error: 'Unable to save search history.' });
+    }
+  });
+
+  app.delete('/api/discover/me/history/:entryId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const rawEntry = String(req.params.entryId || '').trim();
+      const entryId = rawEntry === 'all' ? 'all' : Number(rawEntry);
+      if (entryId !== 'all' && (!Number.isInteger(entryId) || entryId <= 0)) {
+        res.status(400).json({ error: 'Invalid history entry ID.' });
+        return;
+      }
+      const history = await deleteDiscoverSearchHistoryInDb(req.user!.uid, entryId);
+      res.json({ history });
+    } catch (error: unknown) {
+      console.error('DELETE /api/discover/me/history error:', error);
+      res.status(500).json({ error: 'Unable to delete search history.' });
+    }
+  });
+
+  app.get('/api/discover/demo/:profileId/history', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const history = await getDiscoverSearchHistoryInDb(`demo:${profileId}`);
+      res.json({ history });
+    } catch (error: unknown) {
+      console.error('GET /api/discover/demo/history error:', error);
+      res.status(500).json({ error: 'Unable to load demo search history.' });
+    }
+  });
+
+  app.post('/api/discover/demo/:profileId/history', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const body = (req.body ?? {}) as {
+        query?: unknown;
+        kind?: unknown;
+        targetId?: unknown;
+      };
+      const query = typeof body.query === 'string' ? body.query.trim() : '';
+      if (query.length < 2) {
+        const history = await getDiscoverSearchHistoryInDb(`demo:${profileId}`);
+        res.json({ history });
+        return;
+      }
+      const kind = (typeof body.kind === 'string' ? body.kind : 'query') as
+        | DiscoverSearchEntityKind
+        | 'query';
+      const targetId =
+        typeof body.targetId === 'string' && SAFE_ID_PATTERN.test(body.targetId.trim())
+          ? body.targetId.trim()
+          : null;
+      const history = await recordDiscoverSearchHistoryInDb({
+        uid: `demo:${profileId}`,
+        query,
+        kind,
+        targetId,
+      });
+      res.status(201).json({ history });
+    } catch (error: unknown) {
+      console.error('POST /api/discover/demo/history error:', error);
+      res.status(500).json({ error: 'Unable to save demo search history.' });
+    }
+  });
+
+  app.delete('/api/discover/demo/:profileId/history/:entryId', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const rawEntry = String(req.params.entryId || '').trim();
+      const entryId = rawEntry === 'all' ? 'all' : Number(rawEntry);
+      if (entryId !== 'all' && (!Number.isInteger(entryId) || entryId <= 0)) {
+        res.status(400).json({ error: 'Invalid history entry ID.' });
+        return;
+      }
+      const history = await deleteDiscoverSearchHistoryInDb(`demo:${profileId}`, entryId);
+      res.json({ history });
+    } catch (error: unknown) {
+      console.error('DELETE /api/discover/demo/history error:', error);
+      res.status(500).json({ error: 'Unable to delete demo search history.' });
+    }
+  });
+
+  app.get('/api/discover/public/communities/:communityId', async (req, res) => {
+    const communityId = String(req.params.communityId || '').trim();
+    if (!SAFE_ID_PATTERN.test(communityId)) {
+      res.status(400).json({ error: 'Invalid community ID.' });
+      return;
+    }
+    try {
+      const result = await getCommunityDetailInDb({
+        communityId,
+        viewerUid: null,
+        viewerAgeGroup: '15-17',
+      });
+      if (!result.ok) {
+        res.status(result.code === 'forbidden_minor' ? 403 : 404).json({
+          error: result.error,
+          code: result.code,
+        });
+        return;
+      }
+      res.json({ detail: result.detail });
+    } catch (error: unknown) {
+      console.error('GET /api/discover/public/communities error:', error);
+      res.status(500).json({ error: 'Unable to load community detail.' });
+    }
+  });
+
+  app.get(
+    '/api/discover/me/communities/:communityId',
+    requireAuth,
+    async (req: AuthRequest, res) => {
+      const communityId = String(req.params.communityId || '').trim();
+      if (!SAFE_ID_PATTERN.test(communityId)) {
+        res.status(400).json({ error: 'Invalid community ID.' });
+        return;
+      }
+      try {
+        const viewer = await resolveAuthDiscoverViewer(req);
+        const result = await getCommunityDetailInDb({
+          communityId,
+          viewerUid: viewer.uid,
+          viewerAgeGroup: viewer.viewerAgeGroup,
+        });
+        if (!result.ok) {
+          res.status(result.code === 'forbidden_minor' ? 403 : 404).json({
+            error: result.error,
+            code: result.code,
+          });
+          return;
+        }
+        res.json({ detail: result.detail });
+      } catch (error: unknown) {
+        console.error('GET /api/discover/me/communities error:', error);
+        res.status(500).json({ error: 'Unable to load community detail.' });
+      }
+    }
+  );
+
+  app.get('/api/discover/demo/:profileId/communities/:communityId', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    const communityId = String(req.params.communityId || '').trim();
+    if (!SAFE_ID_PATTERN.test(communityId)) {
+      res.status(400).json({ error: 'Invalid community ID.' });
+      return;
+    }
+    try {
+      const viewer = resolveDemoDiscoverViewer(profileId);
+      const result = await getCommunityDetailInDb({
+        communityId,
+        viewerUid: viewer.uid,
+        viewerAgeGroup: viewer.viewerAgeGroup,
+      });
+      if (!result.ok) {
+        res.status(result.code === 'forbidden_minor' ? 403 : 404).json({
+          error: result.error,
+          code: result.code,
+        });
+        return;
+      }
+      res.json({ detail: result.detail });
+    } catch (error: unknown) {
+      console.error('GET /api/discover/demo/communities error:', error);
+      res.status(500).json({ error: 'Unable to load demo community detail.' });
+    }
+  });
+
+  app.post(
+    '/api/discover/me/events/:eventId/rsvp',
+    requireAuth,
+    async (req: AuthRequest, res) => {
+      const eventId = String(req.params.eventId || '').trim();
+      if (!SAFE_ID_PATTERN.test(eventId)) {
+        res.status(400).json({ error: 'Invalid event ID.' });
+        return;
+      }
+      try {
+        const viewer = await resolveAuthDiscoverViewer(req);
+        const result = await toggleCommunityEventRsvpInDb({
+          eventId,
+          uid: viewer.uid,
+          viewerAgeGroup: viewer.viewerAgeGroup,
+        });
+        if (!result.ok) {
+          res.status(result.code === 'forbidden_minor' ? 403 : 404).json({
+            error: result.error,
+            code: result.code,
+          });
+          return;
+        }
+        res.json({
+          attendeesCount: result.attendeesCount,
+          userAttending: result.userAttending,
+        });
+      } catch (error: unknown) {
+        console.error('POST /api/discover/me/events/rsvp error:', error);
+        res.status(500).json({ error: 'Unable to toggle event RSVP.' });
+      }
+    }
+  );
+
+  app.post('/api/discover/demo/:profileId/events/:eventId/rsvp', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    const eventId = String(req.params.eventId || '').trim();
+    if (!SAFE_ID_PATTERN.test(eventId)) {
+      res.status(400).json({ error: 'Invalid event ID.' });
+      return;
+    }
+    try {
+      const viewer = resolveDemoDiscoverViewer(profileId);
+      const result = await toggleCommunityEventRsvpInDb({
+        eventId,
+        uid: viewer.uid,
+        viewerAgeGroup: viewer.viewerAgeGroup,
+      });
+      if (!result.ok) {
+        res.status(result.code === 'forbidden_minor' ? 403 : 404).json({
+          error: result.error,
+          code: result.code,
+        });
+        return;
+      }
+      res.json({
+        attendeesCount: result.attendeesCount,
+        userAttending: result.userAttending,
+      });
+    } catch (error: unknown) {
+      console.error('POST /api/discover/demo/events/rsvp error:', error);
+      res.status(500).json({ error: 'Unable to toggle demo event RSVP.' });
+    }
+  });
+
+  // --- DISCOVER EVENTS FEED, DETAIL, PUBLISHING & REMINDERS ---
+  const parseEventsFeedQuery = (query: express.Request['query']) => {
+    const eventType = normalizeEventTypeFilter(query.eventType);
+    const category = normalizeDiscoverCategory(query.category);
+    const offsetRaw = Number(query.offset);
+    const offset = Number.isFinite(offsetRaw) ? Math.max(0, Math.floor(offsetRaw)) : 0;
+    const limitRaw = Number(query.limit);
+    const limit = Number.isFinite(limitRaw)
+      ? Math.max(1, Math.min(24, Math.floor(limitRaw)))
+      : 6;
+    return { eventType, category, offset, limit };
+  };
+
+  const parsePublishEventBody = (rawBody: unknown): PublishEventInput => {
+    const raw = (rawBody && typeof rawBody === 'object' ? rawBody : {}) as Record<string, unknown>;
+    return {
+      communityId: typeof raw.communityId === 'string' ? raw.communityId.trim() : '',
+      eventType: normalizeEventType(raw.eventType),
+      title: typeof raw.title === 'string' ? raw.title : '',
+      description: typeof raw.description === 'string' ? raw.description : '',
+      dateStr: typeof raw.dateStr === 'string' ? raw.dateStr : '',
+      timeStr: typeof raw.timeStr === 'string' ? raw.timeStr : '',
+      timezone: typeof raw.timezone === 'string' ? raw.timezone : 'Europe/Paris',
+      durationHours: Number(raw.durationHours) || 2,
+      locationLabel: typeof raw.locationLabel === 'string' ? raw.locationLabel : '',
+      imageUrl: typeof raw.imageUrl === 'string' ? raw.imageUrl : '',
+      isMinorSafe: raw.isMinorSafe !== false,
+    };
+  };
+
+  app.get('/api/discover/public/events', async (req, res) => {
+    try {
+      const params = parseEventsFeedQuery(req.query);
+      const eventsFeed = await listDiscoverEventsInDb({
+        viewerUid: null,
+        viewerAgeGroup: '15-17',
+        ...params,
+      });
+      res.json({ eventsFeed });
+    } catch (error: unknown) {
+      console.error('GET /api/discover/public/events error:', error);
+      res.status(500).json({ error: 'Unable to load Discover events.' });
+    }
+  });
+
+  app.get('/api/discover/me/events', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const viewer = await resolveAuthDiscoverViewer(req);
+      const params = parseEventsFeedQuery(req.query);
+      const eventsFeed = await listDiscoverEventsInDb({
+        viewerUid: viewer.uid,
+        viewerAgeGroup: viewer.viewerAgeGroup,
+        ...params,
+      });
+      res.json({ eventsFeed });
+    } catch (error: unknown) {
+      console.error('GET /api/discover/me/events error:', error);
+      res.status(500).json({ error: 'Unable to load Discover events.' });
+    }
+  });
+
+  app.get('/api/discover/demo/:profileId/events', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const viewer = resolveDemoDiscoverViewer(profileId);
+      const params = parseEventsFeedQuery(req.query);
+      const eventsFeed = await listDiscoverEventsInDb({
+        viewerUid: viewer.uid,
+        viewerAgeGroup: viewer.viewerAgeGroup,
+        ...params,
+      });
+      res.json({ eventsFeed });
+    } catch (error: unknown) {
+      console.error('GET /api/discover/demo/events error:', error);
+      res.status(500).json({ error: 'Unable to load demo Discover events.' });
+    }
+  });
+
+  app.get('/api/discover/public/events/:eventId', async (req, res) => {
+    const eventId = String(req.params.eventId || '').trim();
+    if (!SAFE_ID_PATTERN.test(eventId)) {
+      res.status(400).json({ error: 'Invalid event ID.' });
+      return;
+    }
+    try {
+      const result = await getDiscoverEventDetailInDb({
+        eventId,
+        viewerUid: null,
+        viewerAgeGroup: '15-17',
+      });
+      if (!result.ok) {
+        res.status(result.code === 'forbidden_minor' ? 403 : 404).json({
+          error: result.error,
+          code: result.code,
+        });
+        return;
+      }
+      res.json({ detail: result.detail });
+    } catch (error: unknown) {
+      console.error('GET /api/discover/public/events/:eventId error:', error);
+      res.status(500).json({ error: 'Unable to load event detail.' });
+    }
+  });
+
+  app.get('/api/discover/me/events/:eventId', requireAuth, async (req: AuthRequest, res) => {
+    const eventId = String(req.params.eventId || '').trim();
+    if (!SAFE_ID_PATTERN.test(eventId)) {
+      res.status(400).json({ error: 'Invalid event ID.' });
+      return;
+    }
+    try {
+      const viewer = await resolveAuthDiscoverViewer(req);
+      const result = await getDiscoverEventDetailInDb({
+        eventId,
+        viewerUid: viewer.uid,
+        viewerAgeGroup: viewer.viewerAgeGroup,
+      });
+      if (!result.ok) {
+        res.status(result.code === 'forbidden_minor' ? 403 : 404).json({
+          error: result.error,
+          code: result.code,
+        });
+        return;
+      }
+      res.json({ detail: result.detail });
+    } catch (error: unknown) {
+      console.error('GET /api/discover/me/events/:eventId error:', error);
+      res.status(500).json({ error: 'Unable to load event detail.' });
+    }
+  });
+
+  app.get('/api/discover/demo/:profileId/events/:eventId', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    const eventId = String(req.params.eventId || '').trim();
+    if (!SAFE_ID_PATTERN.test(eventId)) {
+      res.status(400).json({ error: 'Invalid event ID.' });
+      return;
+    }
+    try {
+      const viewer = resolveDemoDiscoverViewer(profileId);
+      const result = await getDiscoverEventDetailInDb({
+        eventId,
+        viewerUid: viewer.uid,
+        viewerAgeGroup: viewer.viewerAgeGroup,
+      });
+      if (!result.ok) {
+        res.status(result.code === 'forbidden_minor' ? 403 : 404).json({
+          error: result.error,
+          code: result.code,
+        });
+        return;
+      }
+      res.json({ detail: result.detail });
+    } catch (error: unknown) {
+      console.error('GET /api/discover/demo/events/:eventId error:', error);
+      res.status(500).json({ error: 'Unable to load demo event detail.' });
+    }
+  });
+
+  app.post('/api/discover/me/events', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const viewer = await resolveAuthDiscoverViewer(req);
+      const input = parsePublishEventBody(req.body);
+      const result = await publishCommunityEventInDb({
+        actorUid: viewer.uid,
+        actorName: viewer.displayName,
+        actorAgeGroup: viewer.viewerAgeGroup,
+        input,
+      });
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error, errorKey: result.errorKey });
+        return;
+      }
+      res.status(201).json({
+        event: result.event,
+        notifiedMembersCount: result.notifiedMembersCount,
+      });
+    } catch (error: unknown) {
+      console.error('POST /api/discover/me/events error:', error);
+      res.status(500).json({ error: 'Unable to publish community event.' });
+    }
+  });
+
+  app.post('/api/discover/demo/:profileId/events', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    try {
+      const viewer = resolveDemoDiscoverViewer(profileId);
+      const input = parsePublishEventBody(req.body);
+      const result = await publishCommunityEventInDb({
+        actorUid: viewer.uid,
+        actorName: viewer.displayName,
+        actorAgeGroup: viewer.viewerAgeGroup,
+        input,
+      });
+      if (!result.ok) {
+        res.status(result.statusCode).json({ error: result.error, errorKey: result.errorKey });
+        return;
+      }
+      res.status(201).json({
+        event: result.event,
+        notifiedMembersCount: result.notifiedMembersCount,
+      });
+    } catch (error: unknown) {
+      console.error('POST /api/discover/demo/events error:', error);
+      res.status(500).json({ error: 'Unable to publish demo community event.' });
+    }
+  });
+
+  app.put(
+    '/api/discover/me/events/:eventId/reminder',
+    requireAuth,
+    async (req: AuthRequest, res) => {
+      const eventId = String(req.params.eventId || '').trim();
+      if (!SAFE_ID_PATTERN.test(eventId)) {
+        res.status(400).json({ error: 'Invalid event ID.' });
+        return;
+      }
+      try {
+        const viewer = await resolveAuthDiscoverViewer(req);
+        const body = (req.body ?? {}) as {
+          enabled?: unknown;
+          leadMinutes?: unknown;
+          sendReminderAlertNow?: unknown;
+        };
+        const result = await upsertEventReminderInDb({
+          eventId,
+          uid: viewer.uid,
+          viewerAgeGroup: viewer.viewerAgeGroup,
+          enabled: body.enabled !== false,
+          leadMinutes: normalizeReminderLeadMinutes(body.leadMinutes),
+          sendReminderAlertNow: body.sendReminderAlertNow === true,
+        });
+        if (!result.ok) {
+          res.status(result.code === 'forbidden_minor' ? 403 : 404).json({
+            error: result.error,
+            code: result.code,
+          });
+          return;
+        }
+        res.json({ reminder: result.reminder });
+      } catch (error: unknown) {
+        console.error('PUT /api/discover/me/events/reminder error:', error);
+        res.status(500).json({ error: 'Unable to update event reminder.' });
+      }
+    }
+  );
+
+  app.put('/api/discover/demo/:profileId/events/:eventId/reminder', async (req, res) => {
+    const profileId = String(req.params.profileId || '');
+    if (!ALLOWED_DEMO_PROFILE_IDS.has(profileId)) {
+      res.status(403).json({ error: 'Forbidden demo profile ID.' });
+      return;
+    }
+    const eventId = String(req.params.eventId || '').trim();
+    if (!SAFE_ID_PATTERN.test(eventId)) {
+      res.status(400).json({ error: 'Invalid event ID.' });
+      return;
+    }
+    try {
+      const viewer = resolveDemoDiscoverViewer(profileId);
+      const body = (req.body ?? {}) as {
+        enabled?: unknown;
+        leadMinutes?: unknown;
+        sendReminderAlertNow?: unknown;
+      };
+      const result = await upsertEventReminderInDb({
+        eventId,
+        uid: viewer.uid,
+        viewerAgeGroup: viewer.viewerAgeGroup,
+        enabled: body.enabled !== false,
+        leadMinutes: normalizeReminderLeadMinutes(body.leadMinutes),
+        sendReminderAlertNow: body.sendReminderAlertNow === true,
+      });
+      if (!result.ok) {
+        res.status(result.code === 'forbidden_minor' ? 403 : 404).json({
+          error: result.error,
+          code: result.code,
+        });
+        return;
+      }
+      res.json({ reminder: result.reminder });
+    } catch (error: unknown) {
+      console.error('PUT /api/discover/demo/events/reminder error:', error);
+      res.status(500).json({ error: 'Unable to update demo event reminder.' });
     }
   });
 

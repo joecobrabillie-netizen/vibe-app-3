@@ -418,6 +418,8 @@ export interface TranslationDictionary {
     title: string;
     subtitle: string;
     searchPlaceholder: string;
+    searchLabel: string;
+    clearSearch: string;
     allCategories: string;
     categories: {
       creative: string;
@@ -431,6 +433,195 @@ export interface TranslationDictionary {
     openFeed: string;
     openQuests: string;
     noResults: string;
+    searchEmptyTitle: string;
+    searchEmptyDesc: string;
+    resetSearchBtn: string;
+    searchingLabel: string;
+    suggestionsTitle: string;
+    recentSearchesTitle: string;
+    clearHistoryBtn: string;
+    removeHistoryAria: string;
+    searchResultsTitle: string;
+    resultsGroups: {
+      communities: string;
+      users: string;
+      themes: string;
+      quests: string;
+      events: string;
+    };
+    entityBadges: {
+      community: string;
+      user: string;
+      theme: string;
+      quest: string;
+      event: string;
+    };
+    activeRecentSuffix: string;
+    privacy: {
+      public: string;
+      request_to_join: string;
+      private: string;
+    };
+    viewCommunity: string;
+    backToDiscover: string;
+    joinBlockedGuest: string;
+    sections: {
+      recommendedTitle: string;
+      recommendedSubtitle: string;
+      popularTitle: string;
+      popularSubtitle: string;
+      newTitle: string;
+      newSubtitle: string;
+      activeTitle: string;
+      activeSubtitle: string;
+      friendsTitle: string;
+      friendsSubtitle: string;
+    };
+    reasons: {
+      interest_match: string;
+      activity_affinity: string;
+      friend_circle: string;
+      fresh_pick: string;
+    };
+    friendsJoinedPrefix: string;
+    refreshRecommendations: string;
+    loadMoreCommunities: string;
+    loadingMore: string;
+    emptyRecommended: string;
+    emptyFriendsSection: string;
+    emptyCategorySection: string;
+    minorSafeFilterNotice: string;
+    detail: {
+      membersStat: string;
+      activeRecentStat: string;
+      postsStat: string;
+      eventsStat: string;
+      recentPostsTitle: string;
+      recentPostsEmpty: string;
+      upcomingEventsTitle: string;
+      upcomingEventsEmpty: string;
+      activeQuestsTitle: string;
+      activeQuestsEmpty: string;
+      rsvpJoin: string;
+      rsvpGoing: string;
+      rsvpSignInHint: string;
+      attendeesSuffix: string;
+      openQuestInSidequest: string;
+      forbiddenMinorTitle: string;
+      forbiddenMinorDesc: string;
+      notFoundTitle: string;
+      loadingDetail: string;
+    };
+    events: {
+      sectionTitle: string;
+      sectionSubtitle: string;
+      publishBtn: string;
+      publishCommunityHint: string;
+      allTypes: string;
+      types: {
+        online_event: string;
+        creative_contest: string;
+        collective_challenge: string;
+        workshop: string;
+        supervised_meetup: string;
+      };
+      participateBtn: string;
+      participatingBtn: string;
+      viewDetailsBtn: string;
+      organizedByPrefix: string;
+      participantsSuffix: string;
+      timezoneLabel: string;
+      locationLabel: string;
+      privacyNoticeShort: string;
+      emptyFiltered: string;
+      loadMoreEvents: string;
+      loadingEvents: string;
+      remindersBarTitle: string;
+      remindersEmpty: string;
+      reminderActiveBadge: string;
+      reminderLeadOptions: {
+        m15: string;
+        h1: string;
+        h24: string;
+      };
+      markAllEventsRead: string;
+      detail: {
+        backToDiscover: string;
+        backToCommunity: string;
+        loading: string;
+        notFoundTitle: string;
+        forbiddenMinorTitle: string;
+        forbiddenMinorDesc: string;
+        dateAndTimeTitle: string;
+        timezoneExplicitLabel: string;
+        safeLocationTitle: string;
+        supervisionTitle: string;
+        privacyGuardNotice: string;
+        organizerTitle: string;
+        openCommunityBtn: string;
+        joinCommunityNotice: string;
+        attendeesTitle: string;
+        noAttendeesYet: string;
+        remindersTitle: string;
+        remindersDesc: string;
+        reminderToggleLabel: string;
+        reminderLeadLabel: string;
+        reminderScheduledPrefix: string;
+        reminderSendTestBtn: string;
+        reminderSentToast: string;
+        reminderSavedToast: string;
+        notificationsTitle: string;
+        notificationsEmpty: string;
+        signInReminderHint: string;
+      };
+      publishModal: {
+        title: string;
+        subtitle: string;
+        closeAria: string;
+        noCommunityJoinedTitle: string;
+        noCommunityJoinedDesc: string;
+        communityLabel: string;
+        eventTypeLabel: string;
+        titleLabel: string;
+        titlePlaceholder: string;
+        descriptionLabel: string;
+        descriptionPlaceholder: string;
+        dateLabel: string;
+        timeLabel: string;
+        timezoneLabel: string;
+        durationLabel: string;
+        durationHoursSuffix: string;
+        locationLabel: string;
+        locationPlaceholder: string;
+        locationPrivacyHint: string;
+        coverLabel: string;
+        adultOnlyLabel: string;
+        adultOnlyHint: string;
+        cancelBtn: string;
+        submitBtn: string;
+        submittingBtn: string;
+        publishedToast: string;
+        errors: {
+          communityRequired: string;
+          titleRequired: string;
+          titleTooShort: string;
+          descriptionRequired: string;
+          descriptionTooShort: string;
+          unsafeContactInfo: string;
+          invalidDateTime: string;
+          eventInPast: string;
+          invalidTimezone: string;
+          locationRequired: string;
+          unsafePrivateLocation: string;
+          invalidImage: string;
+          minorCannotPublish18Plus: string;
+          notCommunityMember: string;
+          forbiddenMinor: string;
+          notFound: string;
+          generic: string;
+        };
+      };
+    };
   };
   profile: {
     title: string;
@@ -1384,9 +1575,11 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       resetDiscussionFilters: 'Réinitialiser les filtres',
     },
     discover: {
-      title: 'Explorer',
-      subtitle: 'Trouve des communautés créatives, thèmes et défis adaptés à ton univers.',
-      searchPlaceholder: 'Rechercher une communauté, un thème ou une quête...',
+      title: 'Découvrir',
+      subtitle: 'Trouve des communautés créatives, événements, membres et quêtes adaptés à ton univers.',
+      searchPlaceholder: 'Rechercher une communauté, un membre, un thème, une quête ou un événement...',
+      searchLabel: 'Recherche dynamique dans Découvrir',
+      clearSearch: 'Effacer la recherche',
       allCategories: 'Tous les thèmes',
       categories: {
         creative: 'Création',
@@ -1400,6 +1593,204 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       openFeed: 'Voir le fil',
       openQuests: 'Voir les quêtes',
       noResults: 'Aucun résultat pour cette recherche.',
+      searchEmptyTitle: 'Aucun résultat trouvé',
+      searchEmptyDesc: 'Essaie un autre mot-clé, vérifie l’orthographe ou réinitialise la recherche.',
+      resetSearchBtn: 'Réinitialiser la recherche',
+      searchingLabel: 'Recherche en cours…',
+      suggestionsTitle: 'Suggestions pertinentes',
+      recentSearchesTitle: 'Recherches récentes',
+      clearHistoryBtn: 'Tout effacer',
+      removeHistoryAria: 'Supprimer cette recherche récente',
+      searchResultsTitle: 'Résultats classés par pertinence',
+      resultsGroups: {
+        communities: 'Communautés',
+        users: 'Utilisateurs',
+        themes: 'Thèmes',
+        quests: 'Quêtes',
+        events: 'Événements',
+      },
+      entityBadges: {
+        community: 'Communauté',
+        user: 'Membre',
+        theme: 'Thème',
+        quest: 'Quête',
+        event: 'Événement',
+      },
+      activeRecentSuffix: 'actifs récemment',
+      privacy: {
+        public: 'Publique',
+        request_to_join: 'Sur demande',
+        private: 'Privée',
+      },
+      viewCommunity: 'Voir la communauté',
+      backToDiscover: 'Retour à Découvrir',
+      joinBlockedGuest: 'Connecte-toi ou choisis un profil pour rejoindre une communauté.',
+      sections: {
+        recommendedTitle: 'Recommandé pour toi',
+        recommendedSubtitle: 'Basé sur tes centres d’intérêt, tes actions récentes et ton cercle — sans communautés déjà rejointes.',
+        popularTitle: 'Communautés populaires',
+        popularSubtitle: 'Les espaces les plus suivis sur VIBE.',
+        newTitle: 'Nouvelles communautés',
+        newSubtitle: 'Lancements récents à explorer dès maintenant.',
+        activeTitle: 'Communautés actives',
+        activeSubtitle: 'Où les échanges, publications et événements battent leur plein.',
+        friendsTitle: 'Communautés de tes amis',
+        friendsSubtitle: 'Les communautés rejointes par les membres de ton cercle.',
+      },
+      reasons: {
+        interest_match: 'Selon tes centres d’intérêt',
+        activity_affinity: 'Selon tes interactions récentes',
+        friend_circle: 'Rejoint par tes amis',
+        fresh_pick: 'Découverte du moment',
+      },
+      friendsJoinedPrefix: 'Amis membres :',
+      refreshRecommendations: 'Renouveler les suggestions',
+      loadMoreCommunities: 'Charger plus',
+      loadingMore: 'Chargement…',
+      emptyRecommended: 'Tu as déjà rejoint toutes les communautés adaptées à cette catégorie !',
+      emptyFriendsSection: 'Connecte-toi avec des amis ou élargis ta catégorie pour voir leurs communautés.',
+      emptyCategorySection: 'Aucune communauté disponible dans cette catégorie pour le moment.',
+      minorSafeFilterNotice: 'Bouclier 15-17 actif : les communautés et événements 18+ sont filtrés automatiquement.',
+      detail: {
+        membersStat: 'Membres',
+        activeRecentStat: 'Actifs récemment',
+        postsStat: 'Publications récentes',
+        eventsStat: 'Événements à venir',
+        recentPostsTitle: 'Publications récentes',
+        recentPostsEmpty: 'Aucune publication récente dans cette communauté pour le moment.',
+        upcomingEventsTitle: 'Événements à venir',
+        upcomingEventsEmpty: 'Aucun événement planifié pour le moment.',
+        activeQuestsTitle: 'Quêtes associées',
+        activeQuestsEmpty: 'Aucune quête active liée à cette communauté.',
+        rsvpJoin: 'Je participe',
+        rsvpGoing: 'Inscrit(e)',
+        rsvpSignInHint: 'Connecte-toi pour confirmer ta participation.',
+        attendeesSuffix: 'participants',
+        openQuestInSidequest: 'Ouvrir dans SIDEQUEST',
+        forbiddenMinorTitle: 'Espace réservé aux 18-30 ans',
+        forbiddenMinorDesc: 'Cette communauté n’est pas accessible sous la protection des mineurs (15-17 ans).',
+        notFoundTitle: 'Communauté introuvable',
+        loadingDetail: 'Chargement de la communauté…',
+      },
+      events: {
+        sectionTitle: 'Événements des communautés',
+        sectionSubtitle:
+          'Événements en ligne, concours créatifs, défis collectifs, ateliers et rencontres encadrées.',
+        publishBtn: 'Publier un événement',
+        publishCommunityHint: 'Rejoins d’abord une communauté pour y publier un événement.',
+        allTypes: 'Tous les événements',
+        types: {
+          online_event: 'Événement en ligne',
+          creative_contest: 'Concours créatif',
+          collective_challenge: 'Défi collectif',
+          workshop: 'Atelier',
+          supervised_meetup: 'Rencontre encadrée',
+        },
+        participateBtn: 'Participer',
+        participatingBtn: 'Inscrit(e)',
+        viewDetailsBtn: 'Détails',
+        organizedByPrefix: 'Organisé par',
+        participantsSuffix: 'participants',
+        timezoneLabel: 'Fuseau horaire',
+        locationLabel: 'Lieu public ou en ligne',
+        privacyNoticeShort: 'Lieu public ou studio en ligne uniquement — aucune adresse privée exposée.',
+        emptyFiltered: 'Aucun événement ne correspond à ce filtre pour le moment.',
+        loadMoreEvents: 'Voir plus d’événements',
+        loadingEvents: 'Chargement des événements…',
+        remindersBarTitle: 'Rappels & notifications d’événements',
+        remindersEmpty: 'Participe à un événement pour activer automatiquement tes rappels.',
+        reminderActiveBadge: 'Rappel actif',
+        reminderLeadOptions: {
+          m15: '15 min avant',
+          h1: '1 h avant',
+          h24: '24 h avant',
+        },
+        markAllEventsRead: 'Tout marquer lu',
+        detail: {
+          backToDiscover: 'Retour à Découvrir',
+          backToCommunity: 'Retour à la communauté',
+          loading: 'Chargement de l’événement…',
+          notFoundTitle: 'Événement introuvable',
+          forbiddenMinorTitle: 'Événement réservé aux 18-30 ans',
+          forbiddenMinorDesc:
+            'Cet événement est protégé par le bouclier mineurs (15-17 ans) et n’est pas accessible.',
+          dateAndTimeTitle: 'Date, heure et fuseau horaire',
+          timezoneExplicitLabel: 'Fuseau horaire officiel',
+          safeLocationTitle: 'Lieu encadré / espace virtuel',
+          supervisionTitle: 'Encadrement & sécurité',
+          privacyGuardNotice:
+            'Protection vie privée active : aucune adresse personnelle, code d’accès ni coordonnée GPS privée n’est publiée.',
+          organizerTitle: 'Communauté organisatrice',
+          openCommunityBtn: 'Voir la communauté',
+          joinCommunityNotice: 'Rejoins cette communauté pour publier ou suivre ses prochains rendez-vous.',
+          attendeesTitle: 'Participants inscrits',
+          noAttendeesYet: 'Sois le premier membre à confirmer ta participation !',
+          remindersTitle: 'Rappels & notifications',
+          remindersDesc:
+            'Reçois une alerte dans tes notifications VIBE avant le début de l’événement.',
+          reminderToggleLabel: 'Activer le rappel automatique',
+          reminderLeadLabel: 'Délai du rappel',
+          reminderScheduledPrefix: 'Rappel programmé :',
+          reminderSendTestBtn: 'Envoyer un rappel maintenant',
+          reminderSentToast: 'Rappel envoyé dans tes notifications VIBE !',
+          reminderSavedToast: 'Préférences de rappel enregistrées.',
+          notificationsTitle: 'Historique des notifications liées',
+          notificationsEmpty: 'Aucune notification enregistrée pour cet événement.',
+          signInReminderHint: 'Connecte-toi ou sélectionne un profil pour gérer tes rappels.',
+        },
+        publishModal: {
+          title: 'Publier un événement communautaire',
+          subtitle:
+            'Partage un atelier, concours ou rendez-vous sécurisé avec les membres de ta communauté.',
+          closeAria: 'Fermer la fenêtre de publication',
+          noCommunityJoinedTitle: 'Aucune communauté rejointe',
+          noCommunityJoinedDesc:
+            'Rejoins d’abord une communauté dans Découvrir pour pouvoir publier un événement.',
+          communityLabel: 'Communauté organisatrice',
+          eventTypeLabel: 'Format de l’événement',
+          titleLabel: 'Titre de l’événement',
+          titlePlaceholder: 'ex. Atelier sérigraphie & fanzine collectif',
+          descriptionLabel: 'Description détaillée',
+          descriptionPlaceholder:
+            'Explique le programme, le matériel utile et comment les membres peuvent participer...',
+          dateLabel: 'Date',
+          timeLabel: 'Heure de début',
+          timezoneLabel: 'Fuseau horaire',
+          durationLabel: 'Durée (heures)',
+          durationHoursSuffix: 'h',
+          locationLabel: 'Lieu public ou espace en ligne sécurisé',
+          locationPlaceholder: 'ex. En ligne · Studio VIBE ou Médiathèque Jean-Macé (public)',
+          locationPrivacyHint:
+            'Indique uniquement un espace en ligne ou un lieu culturel public. Les adresses de rue, numéros d’appartement, digicodes, codes postaux et coordonnées GPS sont bloqués.',
+          coverLabel: 'Visuel de couverture',
+          adultOnlyLabel: 'Réservé aux 18-30 ans',
+          adultOnlyHint: 'Masqué automatiquement pour les comptes mineurs (15-17 ans).',
+          cancelBtn: 'Annuler',
+          submitBtn: 'Publier l’événement',
+          submittingBtn: 'Publication…',
+          publishedToast: 'Événement publié et membres notifiés !',
+          errors: {
+            communityRequired: 'Sélectionne une communauté organisatrice.',
+            titleRequired: 'Ajoute un titre pour l’événement.',
+            titleTooShort: 'Le titre doit contenir entre 5 et 110 caractères.',
+            descriptionRequired: 'Ajoute une description pour présenter l’événement.',
+            descriptionTooShort: 'La description doit contenir entre 15 et 600 caractères.',
+            unsafeContactInfo: 'Ne publie pas d’e-mail, de numéro ni de lien privé.',
+            invalidDateTime: 'Saisis une date et une heure valides.',
+            eventInPast: 'La date de l’événement doit être dans le futur.',
+            invalidTimezone: 'Sélectionne un fuseau horaire IANA valide.',
+            locationRequired: 'Précise un lieu public ou un espace en ligne.',
+            unsafePrivateLocation:
+              'Lieu refusé pour protéger la vie privée : aucune adresse privée, numéro de rue, appartement, digicode, code postal, GPS ou lien privé autorisé.',
+            invalidImage: 'Sélectionne un visuel de couverture valide.',
+            minorCannotPublish18Plus: 'Les comptes 15-17 ans ne peuvent pas publier d’événement 18+.',
+            notCommunityMember: 'Tu dois rejoindre cette communauté pour y publier un événement.',
+            forbiddenMinor: 'Action non autorisée sous le bouclier mineurs (15-17 ans).',
+            notFound: 'Communauté introuvable.',
+            generic: 'Impossible de publier cet événement pour le moment.',
+          },
+        },
+      },
     },
     profile: {
       title: 'Mon Profil',
@@ -2381,9 +2772,11 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       resetDiscussionFilters: 'Reset filters',
     },
     discover: {
-      title: 'Explore',
-      subtitle: 'Discover creative communities, interests, and active community quests.',
-      searchPlaceholder: 'Search communities, interests, or quests...',
+      title: 'Discover',
+      subtitle: 'Find creative communities, events, members, and quests tailored to your world.',
+      searchPlaceholder: 'Search a community, user, topic, quest, or event...',
+      searchLabel: 'Dynamic search in Discover',
+      clearSearch: 'Clear search',
       allCategories: 'All topics',
       categories: {
         creative: 'Creative',
@@ -2397,6 +2790,204 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       openFeed: 'Open feed',
       openQuests: 'Browse quests',
       noResults: 'No matching communities or topics found.',
+      searchEmptyTitle: 'No results found',
+      searchEmptyDesc: 'Try another keyword, check your spelling, or reset the search.',
+      resetSearchBtn: 'Reset search',
+      searchingLabel: 'Searching…',
+      suggestionsTitle: 'Top suggestions',
+      recentSearchesTitle: 'Recent searches',
+      clearHistoryBtn: 'Clear all',
+      removeHistoryAria: 'Remove recent search',
+      searchResultsTitle: 'Results ranked by relevance',
+      resultsGroups: {
+        communities: 'Communities',
+        users: 'Users',
+        themes: 'Topics',
+        quests: 'Quests',
+        events: 'Events',
+      },
+      entityBadges: {
+        community: 'Community',
+        user: 'Member',
+        theme: 'Topic',
+        quest: 'Quest',
+        event: 'Event',
+      },
+      activeRecentSuffix: 'active recently',
+      privacy: {
+        public: 'Public',
+        request_to_join: 'Request to join',
+        private: 'Private',
+      },
+      viewCommunity: 'View community',
+      backToDiscover: 'Back to Discover',
+      joinBlockedGuest: 'Sign in or select a profile to join a community.',
+      sections: {
+        recommendedTitle: 'Recommended for you',
+        recommendedSubtitle: 'Curated from your profile interests, recent activity, and circle — excluding joined spaces.',
+        popularTitle: 'Popular communities',
+        popularSubtitle: 'Most followed creative spaces across VIBE.',
+        newTitle: 'New communities',
+        newSubtitle: 'Freshly launched communities ready to explore.',
+        activeTitle: 'Active communities',
+        activeSubtitle: 'Spaces bustling with recent posts and upcoming meetups.',
+        friendsTitle: 'Friends’ communities',
+        friendsSubtitle: 'Communities your friends are part of.',
+      },
+      reasons: {
+        interest_match: 'Matches your interests',
+        activity_affinity: 'Based on your recent activity',
+        friend_circle: 'Joined by your friends',
+        fresh_pick: 'Fresh pick for you',
+      },
+      friendsJoinedPrefix: 'Friends here:',
+      refreshRecommendations: 'Rotate suggestions',
+      loadMoreCommunities: 'Load more',
+      loadingMore: 'Loading…',
+      emptyRecommended: 'You have already joined every matching community in this category!',
+      emptyFriendsSection: 'Connect with friends or switch category to see their communities.',
+      emptyCategorySection: 'No communities available in this category right now.',
+      minorSafeFilterNotice: '15-17 Minor Shield active: 18+ communities and events are automatically filtered out.',
+      detail: {
+        membersStat: 'Members',
+        activeRecentStat: 'Active recently',
+        postsStat: 'Recent posts',
+        eventsStat: 'Upcoming events',
+        recentPostsTitle: 'Recent posts',
+        recentPostsEmpty: 'No recent posts in this community yet.',
+        upcomingEventsTitle: 'Upcoming events',
+        upcomingEventsEmpty: 'No upcoming events scheduled yet.',
+        activeQuestsTitle: 'Related quests',
+        activeQuestsEmpty: 'No active quests linked to this community yet.',
+        rsvpJoin: 'RSVP Going',
+        rsvpGoing: 'Going',
+        rsvpSignInHint: 'Sign in to RSVP for this event.',
+        attendeesSuffix: 'attending',
+        openQuestInSidequest: 'Open in SIDEQUEST',
+        forbiddenMinorTitle: '18-30 Audience Only',
+        forbiddenMinorDesc: 'This community is restricted under 15-17 minor protection rules.',
+        notFoundTitle: 'Community not found',
+        loadingDetail: 'Loading community…',
+      },
+      events: {
+        sectionTitle: 'Community Events',
+        sectionSubtitle:
+          'Online events, creative contests, collective challenges, workshops, and supervised meetups.',
+        publishBtn: 'Publish event',
+        publishCommunityHint: 'Join a community first to publish an event.',
+        allTypes: 'All events',
+        types: {
+          online_event: 'Online event',
+          creative_contest: 'Creative contest',
+          collective_challenge: 'Collective challenge',
+          workshop: 'Workshop',
+          supervised_meetup: 'Supervised meetup',
+        },
+        participateBtn: 'Participate',
+        participatingBtn: 'Participating',
+        viewDetailsBtn: 'Details',
+        organizedByPrefix: 'Hosted by',
+        participantsSuffix: 'participants',
+        timezoneLabel: 'Timezone',
+        locationLabel: 'Public venue or online space',
+        privacyNoticeShort: 'Public venue or online studio only — no private addresses exposed.',
+        emptyFiltered: 'No events match this filter yet.',
+        loadMoreEvents: 'Load more events',
+        loadingEvents: 'Loading events…',
+        remindersBarTitle: 'Event Reminders & Notifications',
+        remindersEmpty: 'Participate in an event to activate automatic reminders.',
+        reminderActiveBadge: 'Reminder on',
+        reminderLeadOptions: {
+          m15: '15 min before',
+          h1: '1 hr before',
+          h24: '24 hrs before',
+        },
+        markAllEventsRead: 'Mark all read',
+        detail: {
+          backToDiscover: 'Back to Discover',
+          backToCommunity: 'Back to community',
+          loading: 'Loading event…',
+          notFoundTitle: 'Event not found',
+          forbiddenMinorTitle: '18-30 Audience Only',
+          forbiddenMinorDesc:
+            'This event is restricted under 15-17 minor protection rules.',
+          dateAndTimeTitle: 'Date, time & timezone',
+          timezoneExplicitLabel: 'Official timezone',
+          safeLocationTitle: 'Supervised venue / online space',
+          supervisionTitle: 'Safety & supervision',
+          privacyGuardNotice:
+            'Privacy shield active: no home addresses, access codes, or private GPS coordinates are published.',
+          organizerTitle: 'Hosting community',
+          openCommunityBtn: 'Open community',
+          joinCommunityNotice: 'Join this community to publish or keep up with its upcoming events.',
+          attendeesTitle: 'Registered participants',
+          noAttendeesYet: 'Be the first member to confirm your participation!',
+          remindersTitle: 'Reminders & notifications',
+          remindersDesc:
+            'Receive an alert in your VIBE notifications before this event begins.',
+          reminderToggleLabel: 'Enable automatic reminder',
+          reminderLeadLabel: 'Reminder timing',
+          reminderScheduledPrefix: 'Scheduled reminder:',
+          reminderSendTestBtn: 'Send reminder now',
+          reminderSentToast: 'Reminder sent to your VIBE notifications!',
+          reminderSavedToast: 'Reminder preferences saved.',
+          notificationsTitle: 'Event notification feed',
+          notificationsEmpty: 'No notifications recorded for this event yet.',
+          signInReminderHint: 'Sign in or select a profile to manage reminders.',
+        },
+        publishModal: {
+          title: 'Publish a community event',
+          subtitle:
+            'Share a safe workshop, contest, challenge, or supervised meetup with your community.',
+          closeAria: 'Close publish event dialog',
+          noCommunityJoinedTitle: 'No joined community yet',
+          noCommunityJoinedDesc:
+            'Join a community in Discover first before publishing a new event.',
+          communityLabel: 'Hosting community',
+          eventTypeLabel: 'Event format',
+          titleLabel: 'Event title',
+          titlePlaceholder: 'e.g. Printmaking & collective zine workshop',
+          descriptionLabel: 'Detailed description',
+          descriptionPlaceholder:
+            'Explain the schedule, what members should prepare, and how to join safely...',
+          dateLabel: 'Date',
+          timeLabel: 'Start time',
+          timezoneLabel: 'Timezone',
+          durationLabel: 'Duration (hours)',
+          durationHoursSuffix: 'h',
+          locationLabel: 'Safe public venue or online space',
+          locationPlaceholder: 'e.g. Online · VIBE Studio or Public Library Hall (supervised)',
+          locationPrivacyHint:
+            'Enter only an online space or public cultural venue. Street addresses, apartments, access codes, postal codes, and GPS coordinates are blocked.',
+          coverLabel: 'Cover artwork',
+          adultOnlyLabel: '18-30 audience only',
+          adultOnlyHint: 'Automatically hidden from 15-17 minor accounts.',
+          cancelBtn: 'Cancel',
+          submitBtn: 'Publish event',
+          submittingBtn: 'Publishing…',
+          publishedToast: 'Event published and community members notified!',
+          errors: {
+            communityRequired: 'Please select a hosting community.',
+            titleRequired: 'Please enter an event title.',
+            titleTooShort: 'Title must be between 5 and 110 characters.',
+            descriptionRequired: 'Please enter a description.',
+            descriptionTooShort: 'Description must be between 15 and 600 characters.',
+            unsafeContactInfo: 'Do not include email addresses, phone numbers, or private links.',
+            invalidDateTime: 'Please provide a valid date and time.',
+            eventInPast: 'Event start time must be in the future.',
+            invalidTimezone: 'Please pick a valid IANA timezone.',
+            locationRequired: 'Please specify a public venue or online space.',
+            unsafePrivateLocation:
+              'Location rejected for privacy protection: street addresses, apartment numbers, access codes, postal codes, GPS coordinates, and private links are not allowed.',
+            invalidImage: 'Please choose a valid cover image.',
+            minorCannotPublish18Plus: '15-17 accounts cannot publish 18+ events.',
+            notCommunityMember: 'You must be a member of this community to publish an event.',
+            forbiddenMinor: 'Action blocked under 15-17 minor protection rules.',
+            notFound: 'Community not found.',
+            generic: 'Unable to publish this event right now.',
+          },
+        },
+      },
     },
     profile: {
       title: 'My Profile',

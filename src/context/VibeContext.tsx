@@ -323,6 +323,8 @@ export interface VibeContextValue {
   triggerDiscussionsRefresh: () => void;
   leaderboardRefreshKey: number;
   triggerLeaderboardRefresh: () => void;
+  discoverRefreshKey: number;
+  triggerDiscoverRefresh: () => void;
   rankThresholds: RankThresholdsMap;
   saveAdminRankThresholds: (
     thresholds: RankThresholdsMap
@@ -332,6 +334,7 @@ export interface VibeContextValue {
   setSidequestRanksPageOpen: (open: boolean) => void;
   openSidequestRanksPage: () => void;
   hydrateDbNotifications: (notifications: ServerNotificationPayload[]) => void;
+  refreshDbNotifications: () => Promise<void>;
   toggleInterest: (interestId: string) => void;
   saveProfileCustomization: (
     draft: ProfileCustomizationDraft
@@ -397,6 +400,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   const [pollVoteErrors, setPollVoteErrors] = useState<Record<string, string | null>>({});
   const [discussionsRefreshKey, setDiscussionsRefreshKey] = useState(0);
   const [leaderboardRefreshKey, setLeaderboardRefreshKey] = useState(0);
+  const [discoverRefreshKey, setDiscoverRefreshKey] = useState(0);
   const [rankThresholds, setRankThresholds] = useState<RankThresholdsMap>(
     () => ({ ...DEFAULT_RANK_THRESHOLDS })
   );
@@ -728,6 +732,10 @@ export function VibeProvider({ children }: { children: ReactNode }) {
 
   const triggerLeaderboardRefresh = useCallback(() => {
     setLeaderboardRefreshKey((k) => k + 1);
+  }, []);
+
+  const triggerDiscoverRefresh = useCallback(() => {
+    setDiscoverRefreshKey((k) => k + 1);
   }, []);
 
   const openSidequestRanksPage = useCallback(() => {
@@ -1869,8 +1877,9 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       if (firebaseUser && !needsCloudOnboarding && next.length >= 1) {
         void cloudUpdateUserProfileFields(firebaseUser.uid, { interests: next });
       }
+      triggerDiscoverRefresh();
     },
-    [store, firebaseUser, needsCloudOnboarding]
+    [store, firebaseUser, needsCloudOnboarding, triggerDiscoverRefresh]
   );
 
   const saveProfileCustomization = useCallback(
@@ -1943,10 +1952,20 @@ export function VibeProvider({ children }: { children: ReactNode }) {
           action: isMember ? 'leave' : 'join',
         }).then(() => {
           triggerLeaderboardRefresh();
+          triggerDiscoverRefresh();
         });
+      } else {
+        triggerDiscoverRefresh();
       }
     },
-    [store, firebaseUser, needsCloudOnboarding, authStatus, triggerLeaderboardRefresh]
+    [
+      store,
+      firebaseUser,
+      needsCloudOnboarding,
+      authStatus,
+      triggerLeaderboardRefresh,
+      triggerDiscoverRefresh,
+    ]
   );
 
   const safetySettings: UserSafetySettings = useMemo(() => {
@@ -2113,6 +2132,19 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       void cloudMarkNotificationsRead(activeFirebaseUser.uid, unreadCloudIds);
     }
   }, [authStatus, store, firebaseUser, needsCloudOnboarding]);
+
+  const refreshDbNotifications = useCallback(async () => {
+    if (!authReady || authStatus === 'welcome') return;
+    const isGuest = authStatus === 'guest';
+    const activeFirebaseUser = !isGuest && firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+    const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+    const notifs = await fetchDbNotifications({
+      firebaseUser: activeFirebaseUser,
+      profileId: activeProfileId,
+      isGuest,
+    });
+    store.hydrateDbNotifications(notifs);
+  }, [authReady, authStatus, firebaseUser, needsCloudOnboarding, store]);
 
   const resolveReportHide = useCallback(
     (reportId: string) => {
@@ -2489,6 +2521,8 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       triggerDiscussionsRefresh,
       leaderboardRefreshKey,
       triggerLeaderboardRefresh,
+      discoverRefreshKey,
+      triggerDiscoverRefresh,
       rankThresholds,
       saveAdminRankThresholds,
       resetAdminRankThresholds,
@@ -2496,6 +2530,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       setSidequestRanksPageOpen,
       openSidequestRanksPage,
       hydrateDbNotifications: store.hydrateDbNotifications,
+      refreshDbNotifications,
       toggleInterest,
       saveProfileCustomization,
       updateSafetySettings,
@@ -2593,11 +2628,14 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       triggerDiscussionsRefresh,
       leaderboardRefreshKey,
       triggerLeaderboardRefresh,
+      discoverRefreshKey,
+      triggerDiscoverRefresh,
       rankThresholds,
       saveAdminRankThresholds,
       resetAdminRankThresholds,
       sidequestRanksPageOpen,
       openSidequestRanksPage,
+      refreshDbNotifications,
       toggleInterest,
       saveProfileCustomization,
       updateSafetySettings,

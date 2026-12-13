@@ -5,13 +5,16 @@ import {
   discoverCommunities,
   discoverCommunityEvents,
   discoverCommunityPosts,
+  discoverEventReminders,
   discoverEventRsvps,
   discoverSearchHistory,
   sidequestQuests,
   userBlocks,
   userCommunityMemberships,
   userFriendships,
+  userNotifications,
   userProfiles,
+  userSafetySettings,
   xpEvents,
 } from './schema.ts';
 import { ensureSeededLeaderboardData } from './leaderboard.ts';
@@ -31,6 +34,7 @@ import {
   type DiscoverCommunityItem,
   type DiscoverEventHit,
   type DiscoverEventItem,
+  type DiscoverEventType,
   type DiscoverPostPreviewItem,
   type DiscoverQuestHit,
   type DiscoverQuestPreviewItem,
@@ -43,6 +47,12 @@ import {
   type DiscoverThemeHit,
   type DiscoverUserHit,
 } from '../logic/discover.ts';
+import {
+  getEventTypeMeta,
+  normalizeEventType,
+  normalizeReminderLeadMinutes,
+  sanitizeEventLocationLabel,
+} from '../logic/discoverEvents.ts';
 import type { AgeGroup } from '../types/vibe.ts';
 
 interface SeedCommunityDef {
@@ -119,7 +129,7 @@ export const SEED_DISCOVER_COMMUNITIES: readonly SeedCommunityDef[] = [
     nameEn: 'Open Builders 15-30',
     descriptionFr: 'Projets web, hackathons du week-end et design systems.',
     descriptionEn: 'Weekend hackathons, creative coding, and collaborative web builds.',
-    coverUrl: '/src/assets/images/comm_banner_builders_1797150516316.jpg',
+    coverUrl: '/src/assets/images/comm_banner_builders_1797151368768.jpg',
     accentColor: 'coral',
     category: 'tech',
     interestIds: ['int_tech'],
@@ -136,7 +146,7 @@ export const SEED_DISCOVER_COMMUNITIES: readonly SeedCommunityDef[] = [
     nameEn: 'Asphalt & Horizon',
     descriptionFr: 'Skate, spots urbains, vidéo 60fps et sessions photo au coucher du soleil.',
     descriptionEn: 'Street skating, local spots, 60fps edits, and golden-hour photo sessions.',
-    coverUrl: '/src/assets/images/comm_banner_skate_1797150516651.jpg',
+    coverUrl: '/src/assets/images/comm_banner_skate_1797151368041.jpg',
     accentColor: 'coral',
     category: 'sport',
     interestIds: ['int_sport', 'int_photo'],
@@ -153,7 +163,7 @@ export const SEED_DISCOVER_COMMUNITIES: readonly SeedCommunityDef[] = [
     nameEn: '35mm Cinema Club',
     descriptionFr: 'Courts-métrages indés, projections en plein air et critiques pellicule.',
     descriptionEn: 'Indie short films, rooftop screenings, and 35mm film critiques.',
-    coverUrl: '/src/assets/images/comm_banner_cinema_1797150514519.jpg',
+    coverUrl: '/src/assets/images/comm_banner_cinema_1797151369397.jpg',
     accentColor: 'violet',
     category: 'culture',
     interestIds: ['int_photo', 'int_culture'],
@@ -170,7 +180,7 @@ export const SEED_DISCOVER_COMMUNITIES: readonly SeedCommunityDef[] = [
     nameEn: 'Pixel & Lore Guild',
     descriptionFr: 'Game jams, pixel art, soundtracks chiptune et co-op bienveillante.',
     descriptionEn: 'Indie game jams, pixel art, chiptune OSTs, and cozy co-op nights.',
-    coverUrl: '/src/assets/images/comm_banner_gaming_1797150515135.jpg',
+    coverUrl: '/src/assets/images/comm_banner_gaming_1797151371717.jpg',
     accentColor: 'mint',
     category: 'tech',
     interestIds: ['int_tech', 'int_culture'],
@@ -187,7 +197,7 @@ export const SEED_DISCOVER_COMMUNITIES: readonly SeedCommunityDef[] = [
     nameEn: 'Local Frequency',
     descriptionFr: 'Webradios étudiantes, podcasts de quartier et sélections vinyles.',
     descriptionEn: 'Youth community radio, neighborhood podcasts, and curated vinyl sets.',
-    coverUrl: '/src/assets/images/comm_banner_radio_1797150516069.jpg',
+    coverUrl: '/src/assets/images/comm_banner_radio_1797151369391.jpg',
     accentColor: 'coral',
     category: 'music',
     interestIds: ['int_music', 'int_culture'],
@@ -204,7 +214,7 @@ export const SEED_DISCOVER_COMMUNITIES: readonly SeedCommunityDef[] = [
     nameEn: 'Paper & Craft Lab',
     descriptionFr: 'Reliure artisanale, risographie, stickers et micro-éditions collectives.',
     descriptionEn: 'Hand bookbinding, risograph prints, stickers, and small-batch zines.',
-    coverUrl: '/src/assets/images/comm_banner_makers_1797150516024.jpg',
+    coverUrl: '/src/assets/images/comm_banner_makers_1797151369669.jpg',
     accentColor: 'mint',
     category: 'creative',
     interestIds: ['int_design'],
@@ -274,11 +284,18 @@ const SEED_USER_TAGS: Record<string, string[]> = {
 interface SeedEventDef {
   id: string;
   communityId: string;
+  creatorUid: string;
+  creatorName: string;
+  eventType: DiscoverEventType;
   titleFr: string;
   titleEn: string;
   descriptionFr: string;
   descriptionEn: string;
+  imageUrl: string;
   locationLabel: string;
+  timezone: string;
+  supervisionLabelFr: string;
+  supervisionLabelEn: string;
   hoursFromNow: number;
   durationHours: number;
   category: DiscoverCategoryValue;
@@ -290,11 +307,20 @@ const SEED_DISCOVER_EVENTS: readonly SeedEventDef[] = [
   {
     id: 'evt_synth_jam',
     communityId: 'comm_synth',
+    creatorUid: 'demo:user_maya',
+    creatorName: 'Maya',
+    eventType: 'online_event',
     titleFr: 'Jam Synthé Lo-fi & Sampling en direct',
     titleEn: 'Live Lo-fi Synth & Sampling Jam',
-    descriptionFr: 'Session collaborative de 90 minutes : apporte un patch 92 BPM ou viens écouter les créations.',
-    descriptionEn: '90-minute collaborative session: bring a 92 BPM patch or tune in to listen.',
+    descriptionFr:
+      'Session collaborative de 90 minutes : apporte un patch 92 BPM ou viens écouter les créations en direct.',
+    descriptionEn:
+      '90-minute collaborative session: bring a 92 BPM patch or tune in to listen live.',
+    imageUrl: '/src/assets/images/event_online_jam_1797152125929.jpg',
     locationLabel: 'En ligne · Studio Audio VIBE',
+    timezone: 'Europe/Paris',
+    supervisionLabelFr: 'Session audio modérée en ligne',
+    supervisionLabelEn: 'Moderated online audio session',
     hoursFromNow: 26,
     durationHours: 2,
     category: 'music',
@@ -304,11 +330,20 @@ const SEED_DISCOVER_EVENTS: readonly SeedEventDef[] = [
   {
     id: 'evt_print_zine',
     communityId: 'comm_visuals',
+    creatorUid: 'demo:user_sora',
+    creatorName: 'Sora',
+    eventType: 'workshop',
     titleFr: 'Atelier Fanzine & Sérigraphie Express',
     titleEn: 'Express Zine & Screenprint Workshop',
-    descriptionFr: 'Création d’un mini-fanzine A5 en 2 couleurs et partage des planches imprimées.',
-    descriptionEn: 'Build a 2-color A5 mini-zine and swap printed spreads with the circle.',
+    descriptionFr:
+      'Création d’un mini-fanzine A5 en 2 couleurs et partage des planches imprimées étape par étape.',
+    descriptionEn:
+      'Build a 2-color A5 mini-zine and swap printed spreads step by step with the circle.',
+    imageUrl: '/src/assets/images/event_workshop_print_1797152126972.jpg',
     locationLabel: 'Lyon · Tiers-lieu Croix-Rousse & Live',
+    timezone: 'Europe/Paris',
+    supervisionLabelFr: 'Atelier encadré par l’équipe communautaire',
+    supervisionLabelEn: 'Workshop hosted by community moderators',
     hoursFromNow: 50,
     durationHours: 3,
     category: 'creative',
@@ -318,11 +353,20 @@ const SEED_DISCOVER_EVENTS: readonly SeedEventDef[] = [
   {
     id: 'evt_builders_sprint',
     communityId: 'comm_code',
-    titleFr: 'Hackathon Accessibilité & Micro-Outils',
-    titleEn: 'Accessibility & Micro-Tools Hackathon',
-    descriptionFr: '48h pour prototyper un outil web utile ou un lecteur audio contrasté en équipe.',
-    descriptionEn: '48 hours to prototype a useful web micro-tool or high-contrast player together.',
-    locationLabel: 'En ligne · Open Builders',
+    creatorUid: 'demo:user_leo',
+    creatorName: 'Léo',
+    eventType: 'collective_challenge',
+    titleFr: 'Défi Collectif · Accessibilité & Micro-Outils',
+    titleEn: 'Collective Challenge · Accessibility & Micro-Tools',
+    descriptionFr:
+      '48h en équipe pour prototyper un outil web inclusif ou un lecteur audio très lisible.',
+    descriptionEn:
+      '48 hours in teams to prototype an inclusive web micro-tool or high-contrast audio player.',
+    imageUrl: '/src/assets/images/event_collective_challenge_1797152127113.jpg',
+    locationLabel: 'En ligne · Espace Équipe Open Builders',
+    timezone: 'Europe/Paris',
+    supervisionLabelFr: 'Défi encadré · Équipes bienveillantes',
+    supervisionLabelEn: 'Supervised team challenge',
     hoursFromNow: 74,
     durationHours: 48,
     category: 'tech',
@@ -332,11 +376,20 @@ const SEED_DISCOVER_EVENTS: readonly SeedEventDef[] = [
   {
     id: 'evt_skate_golden',
     communityId: 'comm_skate',
-    titleFr: 'Session Skate & Photo Heure Dorée',
-    titleEn: 'Golden Hour Skate & Film Photo Session',
-    descriptionFr: 'Sortie chill au skatepark des berges avec pellicule 400 ISO et partage des meilleurs tricks.',
-    descriptionEn: 'Chill riverside skatepark meetup with 400 ISO film cameras and friendly trick swaps.',
-    locationLabel: 'Montréal & Lyon · Parcs locaux',
+    creatorUid: 'demo:user_leo',
+    creatorName: 'Léo',
+    eventType: 'supervised_meetup',
+    titleFr: 'Rencontre Encadrée · Skate & Photo Heure Dorée',
+    titleEn: 'Supervised Meetup · Golden Hour Skate & Photo',
+    descriptionFr:
+      'Rencontre encadrée dans un parc public municipal avec pellicule 400 ISO et partage photo.',
+    descriptionEn:
+      'Supervised meetup at a public municipal skate plaza with 400 ISO cameras and friendly swaps.',
+    imageUrl: '/src/assets/images/event_supervised_meetup_1797152126188.jpg',
+    locationLabel: 'Montréal · Esplanade Parc Laurier (encadré)',
+    timezone: 'America/Toronto',
+    supervisionLabelFr: 'Lieu public officiel · 2 encadrants vérifiés',
+    supervisionLabelEn: 'Official public venue · 2 verified hosts',
     hoursFromNow: 30,
     durationHours: 2,
     category: 'sport',
@@ -346,11 +399,20 @@ const SEED_DISCOVER_EVENTS: readonly SeedEventDef[] = [
   {
     id: 'evt_cine_rooftop',
     communityId: 'comm_cinema',
-    titleFr: 'Projection Courts-Métrages 35mm',
-    titleEn: '35mm Indie Shorts Screening',
-    descriptionFr: 'Sélection de 4 courts-métrages réalisés par des membres de moins de 25 ans, suivie d’un Q&A.',
-    descriptionEn: 'Curated showcase of 4 indie shorts by creators under 25 followed by live Q&A.',
-    locationLabel: 'Paris · Ciné-Club & Stream',
+    creatorUid: 'seed:user_camille',
+    creatorName: 'Camille',
+    eventType: 'supervised_meetup',
+    titleFr: 'Projection Publique · Courts-Métrages 35mm',
+    titleEn: 'Public Screening · 35mm Indie Shorts',
+    descriptionFr:
+      'Sélection de 4 courts-métrages réalisés par de jeunes créateurs, suivie d’un échange encadré.',
+    descriptionEn:
+      'Curated showcase of 4 indie shorts by young creators followed by a moderated Q&A.',
+    imageUrl: '/src/assets/images/comm_banner_cinema_1797151369397.jpg',
+    locationLabel: 'Paris · Médiathèque Canopée (encadré)',
+    timezone: 'Europe/Paris',
+    supervisionLabelFr: 'Salle culturelle publique · Accès encadré',
+    supervisionLabelEn: 'Public cultural hall · Supervised access',
     hoursFromNow: 96,
     durationHours: 2,
     category: 'culture',
@@ -360,11 +422,20 @@ const SEED_DISCOVER_EVENTS: readonly SeedEventDef[] = [
   {
     id: 'evt_pixel_jam',
     communityId: 'comm_gaming',
-    titleFr: 'Weekend Pixel Jam · Thème Pastel',
-    titleEn: 'Weekend Pixel Jam · Pastel Palette',
-    descriptionFr: 'Crée un mini-jeu jouable ou une série de sprites en 4 couleurs pastel ce week-end.',
-    descriptionEn: 'Build a playable micro-game or sprite sheet using a strict 4-pastel palette.',
-    locationLabel: 'En ligne · Pixel & Lore',
+    creatorUid: 'seed:user_yanis',
+    creatorName: 'Yanis',
+    eventType: 'creative_contest',
+    titleFr: 'Concours Créatif · Weekend Pixel Jam Pastel',
+    titleEn: 'Creative Contest · Weekend Pastel Pixel Jam',
+    descriptionFr:
+      'Crée une planche de sprites ou un mini-jeu jouable en 4 couleurs pastel ce week-end.',
+    descriptionEn:
+      'Design a sprite sheet or playable micro-game using a strict 4-pastel palette this weekend.',
+    imageUrl: '/src/assets/images/event_creative_contest_1797152125682.jpg',
+    locationLabel: 'En ligne · Galerie Concours VIBE',
+    timezone: 'UTC',
+    supervisionLabelFr: 'Vote ouvert & jury communautaire',
+    supervisionLabelEn: 'Open voting & community jury',
     hoursFromNow: 44,
     durationHours: 36,
     category: 'tech',
@@ -374,11 +445,19 @@ const SEED_DISCOVER_EVENTS: readonly SeedEventDef[] = [
   {
     id: 'evt_radio_openmic',
     communityId: 'comm_radio',
-    titleFr: 'Antenne Libre : Chroniques & Vinyles',
-    titleEn: 'Open Airwaves: Chronicles & Vinyl',
-    descriptionFr: 'Émission participative de 60 minutes dédiée aux découvertes musicales indépendantes.',
-    descriptionEn: '60-minute community broadcast spotlighting independent bedroom producers.',
-    locationLabel: 'En ligne · Fréquence Locale',
+    creatorUid: 'seed:user_chloe',
+    creatorName: 'Chloé',
+    eventType: 'online_event',
+    titleFr: 'Antenne Libre en direct : Chroniques & Vinyles',
+    titleEn: 'Live Open Airwaves: Chronicles & Vinyl',
+    descriptionFr:
+      'Émission participative de 60 minutes dédiée aux découvertes musicales indépendantes.',
+    descriptionEn: '60-minute live community broadcast spotlighting independent bedroom producers.',
+    imageUrl: '/src/assets/images/comm_banner_radio_1797151369391.jpg',
+    locationLabel: 'En ligne · Webradio Fréquence Locale',
+    timezone: 'Europe/Paris',
+    supervisionLabelFr: 'Diffusion modérée en direct',
+    supervisionLabelEn: 'Moderated live broadcast',
     hoursFromNow: 18,
     durationHours: 1,
     category: 'music',
@@ -388,11 +467,19 @@ const SEED_DISCOVER_EVENTS: readonly SeedEventDef[] = [
   {
     id: 'evt_makers_riso',
     communityId: 'comm_makers',
-    titleFr: 'Échange de Carnets & Stickers Riso',
-    titleEn: 'Riso Stickers & Sketchbook Swap',
-    descriptionFr: 'Montre tes dernières planches d’autocollants et apprends à plier un zine 8 pages sans colle.',
-    descriptionEn: 'Share fresh sticker sheets and learn glueless 8-page zine folding.',
-    locationLabel: 'Marseille · Labo Papier & Visio',
+    creatorUid: 'seed:user_ines',
+    creatorName: 'Inès',
+    eventType: 'workshop',
+    titleFr: 'Atelier Pliage Zine & Stickers Risographie',
+    titleEn: 'Zine Folding & Risograph Stickers Workshop',
+    descriptionFr:
+      'Apprends à plier un mini-zine 8 pages sans colle et découvre les encres végétales.',
+    descriptionEn: 'Learn glueless 8-page zine folding and explore soy-based riso color layering.',
+    imageUrl: '/src/assets/images/comm_banner_makers_1797151369669.jpg',
+    locationLabel: 'Marseille · Centre Culturel & Visio VIBE',
+    timezone: 'Europe/Paris',
+    supervisionLabelFr: 'Atelier pratique encadré',
+    supervisionLabelEn: 'Supervised hands-on workshop',
     hoursFromNow: 68,
     durationHours: 2,
     category: 'creative',
@@ -402,11 +489,20 @@ const SEED_DISCOVER_EVENTS: readonly SeedEventDef[] = [
   {
     id: 'evt_night_vinyl_18',
     communityId: 'comm_night_jazz',
-    titleFr: 'Listening Bar Nocturne (18+)',
-    titleEn: 'Late-Night Listening Bar (18+)',
-    descriptionFr: 'Écoute intégrale d’albums nu-jazz sur système hi-fi analogique, réservé aux 18-30 ans.',
-    descriptionEn: 'Full-album nu-jazz listening session on hi-fi tube amps, 18-30 only.',
-    locationLabel: 'Paris 11e · Salle Hi-Fi',
+    creatorUid: 'seed:user_noah',
+    creatorName: 'Noah',
+    eventType: 'supervised_meetup',
+    titleFr: 'Listening Session Nocturne Nu-Jazz (18+)',
+    titleEn: 'Late-Night Nu-Jazz Listening Session (18+)',
+    descriptionFr:
+      'Écoute intégrale d’albums nu-jazz en salle culturelle partenaire, réservée aux 18-30 ans.',
+    descriptionEn:
+      'Full-album nu-jazz listening session in a partner cultural venue, reserved for 18-30 adults.',
+    imageUrl: '/src/assets/images/event_online_jam_1797152125929.jpg',
+    locationLabel: 'Paris · Salle Culturelle Hi-Fi (18+)',
+    timezone: 'Europe/Paris',
+    supervisionLabelFr: 'Établissement culturel public · 18-30 ans',
+    supervisionLabelEn: 'Public cultural venue · 18-30 only',
     hoursFromNow: 120,
     durationHours: 4,
     category: 'music',
@@ -491,7 +587,7 @@ const SEED_DISCOVER_POSTS: readonly SeedPostDef[] = [
     authorAvatarUrl: '/src/assets/images/avatar_leo_1796588028238.jpg',
     contentFr: 'Premier prototype de lecteur audio minimaliste à gros contraste codé après les cours.',
     contentEn: 'First prototype of a high-contrast minimalist audio player coded after school.',
-    imageUrl: '/src/assets/images/comm_banner_builders_1797150516316.jpg',
+    imageUrl: '/src/assets/images/comm_banner_builders_1797151368768.jpg',
     reactionsCount: 45,
     commentsCount: 9,
     sensitivity: 'standard',
@@ -507,7 +603,7 @@ const SEED_DISCOVER_POSTS: readonly SeedPostDef[] = [
     authorAvatarUrl: '/src/assets/images/avatar_leo_1796588028238.jpg',
     contentFr: 'Lumière dorée incroyable au bowl ce soir — j’ai shooté toute une pellicule Ilford HP5.',
     contentEn: 'Incredible golden-hour light at the concrete bowl tonight — shot a whole roll of Ilford HP5.',
-    imageUrl: '/src/assets/images/comm_banner_skate_1797150516651.jpg',
+    imageUrl: '/src/assets/images/comm_banner_skate_1797151368041.jpg',
     reactionsCount: 73,
     commentsCount: 14,
     sensitivity: 'standard',
@@ -523,7 +619,7 @@ const SEED_DISCOVER_POSTS: readonly SeedPostDef[] = [
     authorAvatarUrl: '/assets/avatars/avatar_camille.svg',
     contentFr: 'Liste des 5 plans d’ouverture les plus marquants du cinéma indépendant européen cette décennie.',
     contentEn: 'Top 5 most memorable opening shots in European indie cinema this decade.',
-    imageUrl: '/src/assets/images/comm_banner_cinema_1797150514519.jpg',
+    imageUrl: '/src/assets/images/comm_banner_cinema_1797151369397.jpg',
     reactionsCount: 52,
     commentsCount: 12,
     sensitivity: 'standard',
@@ -539,7 +635,7 @@ const SEED_DISCOVER_POSTS: readonly SeedPostDef[] = [
     authorAvatarUrl: '/assets/avatars/avatar_yanis.svg',
     contentFr: 'Nouveau shader CRT pastel prêt pour la Pixel Jam de samedi — zéro flou, 60 FPS garantis.',
     contentEn: 'New pastel CRT shader ready for Saturday’s Pixel Jam — crisp scanlines at 60 FPS.',
-    imageUrl: '/src/assets/images/comm_banner_gaming_1797150515135.jpg',
+    imageUrl: '/src/assets/images/comm_banner_gaming_1797151371717.jpg',
     reactionsCount: 98,
     commentsCount: 19,
     sensitivity: 'standard',
@@ -555,7 +651,7 @@ const SEED_DISCOVER_POSTS: readonly SeedPostDef[] = [
     authorAvatarUrl: '/assets/avatars/avatar_chloe.svg',
     contentFr: 'Replay de l’émission de mardi dispo : 8 artistes de la communauté mis à l’honneur !',
     contentEn: 'Tuesday’s community broadcast replay is up — spotlighting 8 bedroom producers!',
-    imageUrl: '/src/assets/images/comm_banner_radio_1797150516069.jpg',
+    imageUrl: '/src/assets/images/comm_banner_radio_1797151369391.jpg',
     reactionsCount: 37,
     commentsCount: 6,
     sensitivity: 'standard',
@@ -571,7 +667,7 @@ const SEED_DISCOVER_POSTS: readonly SeedPostDef[] = [
     authorAvatarUrl: '/assets/avatars/avatar_ines.svg',
     contentFr: 'Nouveaux rouleaux menthe & corail testés sur papier recyclé 250g, le rendu mat est parfait.',
     contentEn: 'Tested mint and coral riso inks on 250gsm recycled stock — crisp matte finish.',
-    imageUrl: '/src/assets/images/comm_banner_makers_1797150516024.jpg',
+    imageUrl: '/src/assets/images/comm_banner_makers_1797151369669.jpg',
     reactionsCount: 49,
     commentsCount: 8,
     sensitivity: 'standard',
@@ -661,18 +757,41 @@ export async function ensureSeededDiscoverData(): Promise<void> {
             .values({
               id: evt.id,
               communityId: evt.communityId,
+              creatorUid: evt.creatorUid,
+              creatorName: evt.creatorName,
+              eventType: evt.eventType,
               titleFr: evt.titleFr,
               titleEn: evt.titleEn,
               descriptionFr: evt.descriptionFr,
               descriptionEn: evt.descriptionEn,
+              imageUrl: evt.imageUrl,
               locationLabel: evt.locationLabel,
+              timezone: evt.timezone,
+              supervisionLabelFr: evt.supervisionLabelFr,
+              supervisionLabelEn: evt.supervisionLabelEn,
               startsAt,
               endsAt,
               category: evt.category,
               isMinorSafe: evt.isMinorSafe,
               attendeesBase: evt.attendeesBase,
             })
-            .onConflictDoNothing({ target: discoverCommunityEvents.id });
+            .onConflictDoUpdate({
+              target: discoverCommunityEvents.id,
+              set: {
+                creatorUid: evt.creatorUid,
+                creatorName: evt.creatorName,
+                eventType: evt.eventType,
+                titleFr: evt.titleFr,
+                titleEn: evt.titleEn,
+                descriptionFr: evt.descriptionFr,
+                descriptionEn: evt.descriptionEn,
+                imageUrl: evt.imageUrl,
+                locationLabel: evt.locationLabel,
+                timezone: evt.timezone,
+                supervisionLabelFr: evt.supervisionLabelFr,
+                supervisionLabelEn: evt.supervisionLabelEn,
+              },
+            });
         }
 
         for (const post of SEED_DISCOVER_POSTS) {
@@ -1148,10 +1267,12 @@ export async function searchDiscoverInDb(params: {
     .filter((e) => filterCommunityForAge({ isMinorSafe: e.isMinorSafe }, params.viewerAgeGroup))
     .map((e) => {
       const comm = commNamesMap.get(e.communityId);
+      const eventType = normalizeEventType(e.eventType);
+      const safeLocation = sanitizeEventLocationLabel(e.locationLabel, eventType, 'fr');
       const score = scoreSearchMatch(rawQuery, [
         { value: e.titleFr, weight: 3.3 },
         { value: e.titleEn, weight: 3.3 },
-        { value: e.locationLabel, weight: 2.0 },
+        { value: safeLocation, weight: 2.0 },
         { value: e.category, weight: 1.8 },
         { value: e.descriptionFr, weight: 1.1 },
         { value: e.descriptionEn, weight: 1.1 },
@@ -1161,11 +1282,17 @@ export async function searchDiscoverInDb(params: {
         communityId: e.communityId,
         communityNameFr: comm?.nameFr ?? 'VIBE',
         communityNameEn: comm?.nameEn ?? 'VIBE',
+        eventType,
         titleFr: e.titleFr,
         titleEn: e.titleEn,
         descriptionFr: e.descriptionFr,
         descriptionEn: e.descriptionEn,
-        locationLabel: e.locationLabel,
+        imageUrl: e.imageUrl || getEventTypeMeta(eventType).defaultImageUrl,
+        locationLabel: safeLocation,
+        timezone: e.timezone || 'Europe/Paris',
+        creatorName: e.creatorName,
+        supervisionLabelFr: e.supervisionLabelFr,
+        supervisionLabelEn: e.supervisionLabelEn,
         startsAt: e.startsAt.toISOString(),
         endsAt: e.endsAt ? e.endsAt.toISOString() : null,
         category: e.category,
@@ -1609,7 +1736,7 @@ export async function getCommunityDetailInDb(params: {
   );
 
   const eventIds = eventRows.map((e) => e.id);
-  const [rsvpCountRows, viewerRsvpRows] = await withDbRetry(() =>
+  const [rsvpCountRows, viewerRsvpRows, viewerReminderRows] = await withDbRetry(() =>
     Promise.all([
       eventIds.length > 0
         ? db
@@ -1632,11 +1759,27 @@ export async function getCommunityDetailInDb(params: {
               )
             )
         : Promise.resolve([]),
+      params.viewerUid && eventIds.length > 0
+        ? db
+            .select({
+              eventId: discoverEventReminders.eventId,
+              enabled: discoverEventReminders.enabled,
+              leadMinutes: discoverEventReminders.leadMinutes,
+            })
+            .from(discoverEventReminders)
+            .where(
+              and(
+                eq(discoverEventReminders.uid, params.viewerUid),
+                inArray(discoverEventReminders.eventId, eventIds)
+              )
+            )
+        : Promise.resolve([]),
     ])
   );
 
   const rsvpCountMap = new Map(rsvpCountRows.map((r) => [r.eventId, Number(r.count) || 0]));
   const viewerRsvpSet = new Set(viewerRsvpRows.map((r) => r.eventId));
+  const viewerReminderMap = new Map(viewerReminderRows.map((r) => [r.eventId, r]));
 
   const recentPosts: DiscoverPostPreviewItem[] = postRows
     .filter((p) => {
@@ -1662,23 +1805,35 @@ export async function getCommunityDetailInDb(params: {
 
   const upcomingEvents: DiscoverEventItem[] = eventRows
     .filter((e) => filterCommunityForAge({ isMinorSafe: e.isMinorSafe }, params.viewerAgeGroup))
-    .map((e) => ({
-      id: e.id,
-      communityId: e.communityId,
-      communityNameFr: row.nameFr,
-      communityNameEn: row.nameEn,
-      titleFr: e.titleFr,
-      titleEn: e.titleEn,
-      descriptionFr: e.descriptionFr,
-      descriptionEn: e.descriptionEn,
-      locationLabel: e.locationLabel,
-      startsAt: e.startsAt.toISOString(),
-      endsAt: e.endsAt ? e.endsAt.toISOString() : null,
-      category: e.category,
-      isMinorSafe: e.isMinorSafe,
-      attendeesCount: e.attendeesBase + (rsvpCountMap.get(e.id) ?? 0),
-      userAttending: viewerRsvpSet.has(e.id),
-    }));
+    .map((e) => {
+      const eventType = normalizeEventType(e.eventType);
+      const rem = viewerReminderMap.get(e.id);
+      return {
+        id: e.id,
+        communityId: e.communityId,
+        communityNameFr: row.nameFr,
+        communityNameEn: row.nameEn,
+        eventType,
+        titleFr: e.titleFr,
+        titleEn: e.titleEn,
+        descriptionFr: e.descriptionFr,
+        descriptionEn: e.descriptionEn,
+        imageUrl: e.imageUrl || getEventTypeMeta(eventType).defaultImageUrl,
+        locationLabel: sanitizeEventLocationLabel(e.locationLabel, eventType, 'fr'),
+        timezone: e.timezone || 'Europe/Paris',
+        creatorName: e.creatorName,
+        supervisionLabelFr: e.supervisionLabelFr,
+        supervisionLabelEn: e.supervisionLabelEn,
+        startsAt: e.startsAt.toISOString(),
+        endsAt: e.endsAt ? e.endsAt.toISOString() : null,
+        category: e.category,
+        isMinorSafe: e.isMinorSafe,
+        attendeesCount: e.attendeesBase + (rsvpCountMap.get(e.id) ?? 0),
+        userAttending: viewerRsvpSet.has(e.id),
+        reminderEnabled: Boolean(rem?.enabled),
+        reminderLeadMinutes: rem ? normalizeReminderLeadMinutes(rem.leadMinutes) : 60,
+      };
+    });
 
   const activeQuests: DiscoverQuestPreviewItem[] = questRows.map((q) => ({
     id: q.id,
@@ -1758,6 +1913,15 @@ export async function toggleCommunityEventRsvpInDb(params: {
             eq(discoverEventRsvps.uid, params.uid)
           )
         );
+      await db
+        .update(discoverEventReminders)
+        .set({ enabled: false, updatedAt: new Date() })
+        .where(
+          and(
+            eq(discoverEventReminders.eventId, params.eventId),
+            eq(discoverEventReminders.uid, params.uid)
+          )
+        );
       userAttending = false;
     } else {
       await db
@@ -1766,6 +1930,38 @@ export async function toggleCommunityEventRsvpInDb(params: {
         .onConflictDoNothing({
           target: [discoverEventRsvps.eventId, discoverEventRsvps.uid],
         });
+      // Automatically arm a 60-minute reminder & save confirmation notification unless user disabled community alerts
+      await db
+        .insert(discoverEventReminders)
+        .values({
+          eventId: params.eventId,
+          uid: params.uid,
+          leadMinutes: 60,
+          enabled: true,
+        })
+        .onConflictDoUpdate({
+          target: [discoverEventReminders.eventId, discoverEventReminders.uid],
+          set: { enabled: true, updatedAt: new Date() },
+        });
+      const safetyRows = await db
+        .select({ notifyCommunity: userSafetySettings.notifyCommunity })
+        .from(userSafetySettings)
+        .where(eq(userSafetySettings.uid, params.uid))
+        .limit(1);
+      if (safetyRows[0]?.notifyCommunity !== false) {
+        await db.insert(userNotifications).values({
+          id: `unotif_evtrsvp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          recipientUid: params.uid,
+          type: 'event_reminder',
+          discussionId: evt.communityId,
+          commentId: evt.id,
+          actorUid: evt.creatorUid,
+          actorName: evt.creatorName,
+          messageFr: `Inscription confirmée pour « ${evt.titleFr} » — rappel programmé 1 h avant.`,
+          messageEn: `RSVP confirmed for "${evt.titleEn}" — reminder scheduled 1 hour before start.`,
+          read: false,
+        });
+      }
       userAttending = true;
     }
   });

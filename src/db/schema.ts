@@ -504,11 +504,18 @@ export const discoverCommunities = pgTable('discover_communities', {
 export const discoverCommunityEvents = pgTable('discover_community_events', {
   id: text('id').primaryKey(),
   communityId: text('community_id').notNull(),
+  creatorUid: text('creator_uid').notNull().default('system'),
+  creatorName: text('creator_name').notNull().default('Communauté VIBE'),
+  eventType: text('event_type').notNull().default('online_event'),
   titleFr: text('title_fr').notNull(),
   titleEn: text('title_en').notNull(),
   descriptionFr: text('description_fr').notNull(),
   descriptionEn: text('description_en').notNull(),
+  imageUrl: text('image_url').notNull().default(''),
   locationLabel: text('location_label').notNull().default('En ligne · VIBE'),
+  timezone: text('timezone').notNull().default('Europe/Paris'),
+  supervisionLabelFr: text('supervision_label_fr').notNull().default(''),
+  supervisionLabelEn: text('supervision_label_en').notNull().default(''),
   startsAt: timestamp('starts_at').notNull(),
   endsAt: timestamp('ends_at'),
   category: text('category').notNull().default('creative'),
@@ -527,6 +534,23 @@ export const discoverEventRsvps = pgTable(
   },
   (table) => [
     uniqueIndex('discover_event_rsvps_event_uid_idx').on(table.eventId, table.uid),
+  ]
+);
+
+export const discoverEventReminders = pgTable(
+  'discover_event_reminders',
+  {
+    id: serial('id').primaryKey(),
+    eventId: text('event_id').notNull(),
+    uid: text('uid').notNull(),
+    leadMinutes: integer('lead_minutes').notNull().default(60),
+    enabled: boolean('enabled').notNull().default(true),
+    notifiedAt: timestamp('notified_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('discover_event_reminders_event_uid_idx').on(table.eventId, table.uid),
   ]
 );
 
@@ -588,6 +612,7 @@ export type SidequestRankConfigRow = typeof sidequestRankConfig.$inferSelect;
 export type DiscoverCommunityRow = typeof discoverCommunities.$inferSelect;
 export type DiscoverCommunityEventRow = typeof discoverCommunityEvents.$inferSelect;
 export type DiscoverEventRsvpRow = typeof discoverEventRsvps.$inferSelect;
+export type DiscoverEventReminderRow = typeof discoverEventReminders.$inferSelect;
 export type DiscoverCommunityPostRow = typeof discoverCommunityPosts.$inferSelect;
 export type DiscoverSearchHistoryRow = typeof discoverSearchHistory.$inferSelect;
 

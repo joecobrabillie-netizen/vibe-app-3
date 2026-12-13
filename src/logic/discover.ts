@@ -94,22 +94,37 @@ export interface DiscoverQuestHit {
   score: number;
 }
 
+export type DiscoverEventType =
+  | 'online_event'
+  | 'creative_contest'
+  | 'collective_challenge'
+  | 'workshop'
+  | 'supervised_meetup';
+
 export interface DiscoverEventHit {
   id: string;
   communityId: string;
   communityNameFr: string;
   communityNameEn: string;
+  eventType: DiscoverEventType;
   titleFr: string;
   titleEn: string;
   descriptionFr: string;
   descriptionEn: string;
+  imageUrl: string;
   locationLabel: string;
+  timezone: string;
+  creatorName?: string;
+  supervisionLabelFr?: string;
+  supervisionLabelEn?: string;
   startsAt: string;
   endsAt: string | null;
   category: string;
   isMinorSafe: boolean;
   attendeesCount: number;
   userAttending: boolean;
+  reminderEnabled?: boolean;
+  reminderLeadMinutes?: number;
   score: number;
 }
 
@@ -137,17 +152,25 @@ export interface DiscoverEventItem {
   communityId: string;
   communityNameFr: string;
   communityNameEn: string;
+  eventType: DiscoverEventType;
   titleFr: string;
   titleEn: string;
   descriptionFr: string;
   descriptionEn: string;
+  imageUrl: string;
   locationLabel: string;
+  timezone: string;
+  creatorName?: string;
+  supervisionLabelFr?: string;
+  supervisionLabelEn?: string;
   startsAt: string;
   endsAt: string | null;
   category: string;
   isMinorSafe: boolean;
   attendeesCount: number;
   userAttending: boolean;
+  reminderEnabled?: boolean;
+  reminderLeadMinutes?: number;
 }
 
 export interface DiscoverPostPreviewItem {
@@ -511,3 +534,19 @@ export function buildRecommendationSections(
     viewerAgeGroup: params.viewerAgeGroup,
   };
 }
+
+const THEME_DISPLAY_LABELS: Record<string, { fr: string; en: string }> = {
+  int_music: { fr: 'Musique & Prod', en: 'Music & Prod' },
+  int_design: { fr: 'Design & Art', en: 'Design & Art' },
+  int_photo: { fr: 'Photo & Cinéma', en: 'Photo & Film' },
+  int_tech: { fr: 'Code & IA Créative', en: 'Creative Tech' },
+  int_sport: { fr: 'Sports Urbains', en: 'Street Sports' },
+  int_culture: { fr: 'Débats & Société', en: 'Culture & Ideas' },
+};
+
+export function getDiscoverThemeDisplay(interestId: string, locale: 'fr' | 'en'): string {
+  const entry = THEME_DISPLAY_LABELS[interestId];
+  if (entry) return locale === 'fr' ? entry.fr : entry.en;
+  return interestId.replace(/^int_/, '');
+}
+
