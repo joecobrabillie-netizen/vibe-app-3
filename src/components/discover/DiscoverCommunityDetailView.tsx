@@ -82,6 +82,7 @@ export function DiscoverCommunityDetailView({
     t,
     showToast,
     refreshDbNotifications,
+    refreshProgression,
   } = useVibe();
 
   const isGuest = authStatus === 'guest';
@@ -150,6 +151,9 @@ export function DiscoverCommunityDetailView({
           };
         });
         await refreshDbNotifications();
+        if (res.userAttending) {
+          void refreshProgression();
+        }
       }
     } finally {
       setRsvpBusyId(null);
@@ -287,7 +291,7 @@ export function DiscoverCommunityDetailView({
           </div>
 
           {/* Community Metrics */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-3 pt-2">
             <div className="rounded-xl border-2 border-[#14141F]/15 dark:border-white/15 bg-[#FAF7F2] dark:bg-[#17152B] p-3">
               <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                 {t.discover.detail.membersStat}
@@ -326,9 +330,9 @@ export function DiscoverCommunityDetailView({
       </section>
 
       {/* Main Content Grid: Posts Preview + Upcoming Events & Quests */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         {/* Recent Posts Preview */}
-        <section className="lg:col-span-7 space-y-3">
+        <section className="xl:col-span-7 space-y-3">
           <h2 className="font-display text-lg font-bold flex items-center gap-2">
             <MessageSquare className="w-4 h-4 text-[#6E44FF]" aria-hidden="true" />
             <span>{t.discover.detail.recentPostsTitle}</span>
@@ -392,7 +396,7 @@ export function DiscoverCommunityDetailView({
         </section>
 
         {/* Upcoming Events + Linked Quests */}
-        <div className="lg:col-span-5 space-y-5">
+        <div className="xl:col-span-5 space-y-5">
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-lg font-bold flex items-center gap-2">
@@ -462,9 +466,9 @@ export function DiscoverCommunityDetailView({
                           <button
                             type="button"
                             onClick={() => onOpenEventDetail?.(ev.id)}
-                            className="text-left font-display text-base font-bold text-[#14141F] dark:text-white hover:text-[#6E44FF] dark:hover:text-[#C5B3FF] cursor-pointer"
+                            className="min-h-[44px] md:min-h-0 flex items-center text-left font-display text-base font-bold text-[#14141F] dark:text-white hover:text-[#6E44FF] dark:hover:text-[#C5B3FF] cursor-pointer touch-manipulation"
                           >
-                            {locale === 'fr' ? ev.titleFr : ev.titleEn}
+                            <span>{locale === 'fr' ? ev.titleFr : ev.titleEn}</span>
                           </button>
                           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                             {locale === 'fr' ? ev.descriptionFr : ev.descriptionEn}
@@ -485,7 +489,7 @@ export function DiscoverCommunityDetailView({
                             </p>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             {onOpenEventDetail && (
                               <button
                                 type="button"
@@ -535,7 +539,7 @@ export function DiscoverCommunityDetailView({
             ) : (
               <div className="space-y-2.5">
                 {activeQuests.map((q) => (
-                  <div key={q.id} className="vibe-card rounded-2xl p-4 flex items-center justify-between gap-3">
+                  <div key={q.id} className="vibe-card rounded-2xl p-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                     <div className="min-w-0 space-y-0.5">
                       <p className="font-display text-sm font-bold truncate">
                         {locale === 'fr' ? q.titleFr : q.titleEn}

@@ -96,8 +96,10 @@ export function MobileContextDrawer() {
             </div>
 
             {/* Scrollable Account, Demo Switcher, Notifications & PWA Content */}
-            <div className="flex-1 overflow-y-auto px-4 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-              <RightContextRail onNavigate={closeContextDrawer} />
+            <div className="flex-1 overflow-y-auto px-3.5 sm:px-4 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+              <div className="pr-1">
+                <RightContextRail onNavigate={closeContextDrawer} />
+              </div>
             </div>
           </motion.div>
         </motion.div>

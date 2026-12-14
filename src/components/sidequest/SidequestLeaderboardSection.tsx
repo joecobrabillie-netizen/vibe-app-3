@@ -47,9 +47,9 @@ function getPodiumBadgeClasses(pos: 1 | 2 | 3): string {
 
 function getDesktopPodiumOrderClass(pos: 1 | 2 | 3, totalTopCount: number): string {
   if (totalTopCount < 3) return '';
-  if (pos === 1) return 'order-1 md:order-2 md:-translate-y-1.5';
-  if (pos === 2) return 'order-2 md:order-1';
-  return 'order-3 md:order-3';
+  if (pos === 1) return 'order-1 md:order-2 lg:order-1 xl:order-2 md:-translate-y-1.5 lg:translate-y-0 xl:-translate-y-1.5';
+  if (pos === 2) return 'order-2 md:order-1 lg:order-2 xl:order-1';
+  return 'order-3';
 }
 
 export function SidequestLeaderboardSection() {
@@ -189,7 +189,7 @@ export function SidequestLeaderboardSection() {
                 aria-selected={active}
                 data-testid={`leaderboard-scope-${scopeId}`}
                 onClick={() => setScope(scopeId)}
-                className={`relative min-h-[40px] flex-1 sm:flex-initial justify-center px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors touch-manipulation ${
+                className={`relative min-h-[44px] md:min-h-[40px] flex-1 sm:flex-initial justify-center px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors touch-manipulation ${
                   active
                     ? 'text-white'
                     : 'text-[#14141F]/80 dark:text-slate-300 hover:text-[#14141F] dark:hover:text-white'
@@ -227,7 +227,7 @@ export function SidequestLeaderboardSection() {
                 aria-pressed={active}
                 data-testid={`leaderboard-period-${periodId}`}
                 onClick={() => setPeriod(periodId)}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl border-2 text-xs font-extrabold whitespace-nowrap cursor-pointer transition-[transform,background-color,box-shadow] duration-100 touch-manipulation active:scale-95 ${
+                className={`min-h-[44px] md:min-h-[38px] px-3 py-1.5 rounded-xl border-2 text-xs font-extrabold whitespace-nowrap cursor-pointer transition-[transform,background-color,box-shadow] duration-100 touch-manipulation active:scale-95 ${
                   active
                     ? 'bg-[#57E6B1] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F]'
                     : 'bg-white dark:bg-[#19162E] text-slate-700 dark:text-slate-200 border-[#14141F]/25 dark:border-white/20 hover:border-[#14141F] dark:hover:border-white/50'
@@ -255,7 +255,7 @@ export function SidequestLeaderboardSection() {
             type="button"
             aria-pressed={selectedCommunityId === 'all'}
             onClick={() => setSelectedCommunityId('all')}
-            className={`min-h-[36px] px-3 py-1 rounded-xl border-2 text-xs font-bold cursor-pointer transition-colors ${
+            className={`min-h-[44px] md:min-h-[36px] px-3 py-1 rounded-xl border-2 text-xs font-bold cursor-pointer transition-colors touch-manipulation ${
               selectedCommunityId === 'all'
                 ? 'bg-[#DCD0FF] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F]'
                 : 'bg-[#FAF7F2] dark:bg-[#19162E] text-slate-700 dark:text-slate-200 border-[#14141F]/20 dark:border-white/20'
@@ -271,7 +271,7 @@ export function SidequestLeaderboardSection() {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSelectedCommunityId(comm.id)}
-                className={`min-h-[36px] px-3 py-1 rounded-xl border-2 text-xs font-bold cursor-pointer transition-colors ${
+                className={`min-h-[44px] md:min-h-[36px] px-3 py-1 rounded-xl border-2 text-xs font-bold cursor-pointer transition-colors touch-manipulation ${
                   active
                     ? 'bg-[#DCD0FF] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F]'
                     : 'bg-[#FAF7F2] dark:bg-[#19162E] text-slate-700 dark:text-slate-200 border-[#14141F]/20 dark:border-white/20'
@@ -341,7 +341,7 @@ export function SidequestLeaderboardSection() {
           <button
             type="button"
             onClick={() => void loadLeaderboard()}
-            className="vibe-btn-brutal min-h-[40px] px-4 py-1.5 rounded-xl bg-white text-[#14141F] text-xs font-extrabold cursor-pointer"
+            className="vibe-btn-brutal min-h-[44px] px-4 py-1.5 rounded-xl bg-white text-[#14141F] text-xs font-extrabold cursor-pointer touch-manipulation"
           >
             {lb.retryBtn}
           </button>
@@ -375,7 +375,7 @@ export function SidequestLeaderboardSection() {
           {/* Top-3 Podium Highlight */}
           <div
             data-testid="leaderboard-podium"
-            className="grid grid-cols-1 md:grid-cols-3 gap-3 items-stretch pt-1"
+            className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3 gap-3 items-stretch pt-1"
           >
             {topThree.map((entry) => {
               const pos = (entry.podiumPosition ?? 1) as 1 | 2 | 3;
@@ -476,8 +476,17 @@ export function SidequestLeaderboardSection() {
           {/* Remaining Ranked Entries (#4+) */}
           {restEntries.length > 0 && (
             <div className="rounded-2xl border-2 border-[#14141F] dark:border-white/20 overflow-hidden bg-white dark:bg-[#19162E]">
-              {/* Desktop Column Header */}
-              <div className="hidden md:grid md:grid-cols-[72px_1fr_190px_150px] items-center gap-3 px-4 py-2.5 bg-[#FAF7F2] dark:bg-[#131126] border-b-2 border-[#14141F] dark:border-white/15 text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              {/* Tablet / Small-Desktop Compact Column Header */}
+              <div className="hidden md:grid xl:hidden md:grid-cols-[56px_minmax(0,1fr)_132px] items-center gap-3 px-4 py-2.5 bg-[#FAF7F2] dark:bg-[#131126] border-b-2 border-[#14141F] dark:border-white/15 text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                <span>{lb.colPosition}</span>
+                <span>{lb.colMember}</span>
+                <span className="text-right">
+                  {isPeriodic ? lb.colPeriodXp : lb.colAllTimeXp}
+                </span>
+              </div>
+
+              {/* Wide Desktop 4-Column Header */}
+              <div className="hidden xl:grid xl:grid-cols-[64px_minmax(0,1fr)_175px_145px] items-center gap-3 px-4 py-2.5 bg-[#FAF7F2] dark:bg-[#131126] border-b-2 border-[#14141F] dark:border-white/15 text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                 <span>{lb.colPosition}</span>
                 <span>{lb.colMember}</span>
                 <span>{lb.colRank}</span>
@@ -495,7 +504,7 @@ export function SidequestLeaderboardSection() {
                     <div
                       key={entry.uid}
                       data-testid={`leaderboard-entry-${entry.rank}`}
-                      className={`px-3.5 sm:px-4 py-3 grid grid-cols-[auto_1fr_auto] md:grid-cols-[72px_1fr_190px_150px] items-center gap-3 transition-colors ${
+                      className={`px-3.5 sm:px-4 py-3 grid grid-cols-[auto_minmax(0,1fr)_auto] md:grid-cols-[56px_minmax(0,1fr)_132px] xl:grid-cols-[64px_minmax(0,1fr)_175px_145px] items-center gap-2.5 sm:gap-3 transition-colors ${
                         entry.isCurrentUser
                           ? 'bg-[#F4F0FF] dark:bg-[#241E46]'
                           : 'hover:bg-[#FAF7F2]/80 dark:hover:bg-[#201C3B]'
@@ -506,7 +515,7 @@ export function SidequestLeaderboardSection() {
                         #{entry.rank}
                       </span>
 
-                      {/* Avatar + Pseudonyme (+ mobile Rank subline) */}
+                      {/* Avatar + Pseudonyme (+ compact Rank subline below xl) */}
                       <div className="flex items-center gap-2.5 min-w-0">
                         <SafeImage
                           src={entry.avatarUrl}
@@ -537,15 +546,15 @@ export function SidequestLeaderboardSection() {
                           <p className="text-[11px] font-mono text-slate-600 dark:text-slate-300 truncate">
                             @{entry.username}
                           </p>
-                          <div className="md:hidden mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold bg-[#FAF7F2] dark:bg-[#131126] border-[#14141F]/20 dark:border-white/20">
+                          <div className="xl:hidden mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold bg-[#FAF7F2] dark:bg-[#131126] border-[#14141F]/20 dark:border-white/20">
                             <Award className="w-3 h-3 text-[#6E44FF] dark:text-[#57E6B1]" aria-hidden="true" />
                             <span>{rankLabel}</span>
                           </div>
                         </div>
                       </div>
 
-                      {/* Desktop Rank Column */}
-                      <div className="hidden md:flex items-center">
+                      {/* Wide Desktop Rank Column */}
+                      <div className="hidden xl:flex items-center">
                         <span
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${tierColors.bg} ${tierColors.border} ${tierColors.text} text-xs font-extrabold`}
                         >

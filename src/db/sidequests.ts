@@ -5,6 +5,7 @@ import {
   completedQuests,
   sidequestQuestProgress,
   sidequestQuests,
+  vibePointEvents,
   xpEvents,
   type DbQuestConditionItem,
   type SidequestQuestRow,
@@ -23,6 +24,7 @@ import {
   type ServerQuestProgressPayload,
   type SidequestsSnapshotResponse,
 } from '../logic/sidequests.ts';
+import { getQuestVibePointsReward } from '../logic/progression.ts';
 import { makeId } from '../logic/vibeRules.ts';
 import type {
   CollectiveQuestCadence,
@@ -736,6 +738,21 @@ export async function completeSidequestInDb(
         })
         .onConflictDoNothing({
           target: [xpEvents.uid, xpEvents.actionType, xpEvents.sourceId],
+        });
+
+      const isCollective = Boolean(quest.isCollective);
+      await tx
+        .insert(vibePointEvents)
+        .values({
+          uid,
+          actionType: isCollective ? 'collective_quest_completed' : 'quest_completed',
+          sourceId: quest.id,
+          labelFr: quest.titleFr,
+          labelEn: quest.titleEn,
+          pointsAmount: getQuestVibePointsReward(quest.difficulty as QuestDifficulty, isCollective),
+        })
+        .onConflictDoNothing({
+          target: [vibePointEvents.uid, vibePointEvents.actionType, vibePointEvents.sourceId],
         });
 
       return { ok: true as const };

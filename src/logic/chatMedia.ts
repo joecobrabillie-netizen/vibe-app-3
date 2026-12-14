@@ -140,6 +140,9 @@ export function detectSupportedAudioMimeType(
   return undefined;
 }
 
+export const AUDIO_SPEED_OPTIONS = [1, 1.5, 2] as const;
+export type AudioPlaybackSpeed = (typeof AUDIO_SPEED_OPTIONS)[number];
+
 export function getAttachmentPreviewLabel(
   attachment: DirectMessageAttachment,
   locale: Locale
@@ -151,6 +154,14 @@ export function getAttachmentPreviewLabel(
   if (attachment.kind === 'image') {
     return locale === 'fr' ? '📷 Photo' : '📷 Photo';
   }
+  if (attachment.kind === 'video') {
+    return locale === 'fr' ? `🎬 Vidéo · ${attachment.name}` : `🎬 Video · ${attachment.name}`;
+  }
+  if (attachment.kind === 'post') {
+    return locale === 'fr'
+      ? `✨ Publication VIBE · ${attachment.authorName}`
+      : `✨ VIBE Post · ${attachment.authorName}`;
+  }
   return `📄 ${attachment.name}`;
 }
 
@@ -160,6 +171,12 @@ export function getAttachmentCloudFallbackBody(attachment: DirectMessageAttachme
   }
   if (attachment.kind === 'image') {
     return `📷 [Photo · ${attachment.name.slice(0, 60)}]`;
+  }
+  if (attachment.kind === 'video') {
+    return `🎬 [Vidéo · ${attachment.name.slice(0, 60)}]`;
+  }
+  if (attachment.kind === 'post') {
+    return `✨ [Post VIBE · ${attachment.authorName.slice(0, 40)}]`;
   }
   return `📄 [${attachment.name.slice(0, 80)}]`;
 }

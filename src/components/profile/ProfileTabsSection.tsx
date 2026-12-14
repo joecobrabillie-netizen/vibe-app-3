@@ -28,7 +28,6 @@ import {
   type UserActivityFilter,
   type UserActivityKind,
 } from '../../logic/profileSections';
-import { evaluateProgressionBadges } from '../../logic/progression';
 import { formatRelativeTime, sanitizeUserText } from '../../logic/vibeRules';
 import type { Community, Profile, ReactionKind } from '../../types/vibe';
 import { SPRING_SNAPPY } from '../ui/MotionPrimitives';
@@ -72,11 +71,9 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
     currentUser,
     state: { posts, comments, discussions, quests, communities, profiles, interests },
     userReactions,
-    completedQuestsCount,
-    userPostsCount,
     xpHistory,
     completedQuestsHistory,
-    unlockedBadgesMap,
+    centralizedProgression,
     locale,
     t,
     localize,
@@ -86,7 +83,6 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
     reactToTarget,
     addComment,
     toggleCommunityMembership,
-    rankThresholds,
   } = useVibe();
 
   const canHover = useCanHover();
@@ -146,27 +142,7 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
     [activities, activityFilter]
   );
 
-  const badgeEval = useMemo(
-    () =>
-      evaluateProgressionBadges(
-        {
-          xp: currentUser.xp,
-          completedQuestsCount,
-          postsCount: userPostsCount,
-          joinedCommunitiesCount: currentUser.joinedCommunityIds.length,
-          rankThresholds,
-        },
-        unlockedBadgesMap
-      ),
-    [
-      currentUser.xp,
-      completedQuestsCount,
-      userPostsCount,
-      currentUser.joinedCommunityIds.length,
-      rankThresholds,
-      unlockedBadgesMap,
-    ]
-  );
+  const badgeEval = centralizedProgression.badges;
 
   const handleTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
     if (e.key === 'ArrowRight') {
@@ -245,7 +221,7 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
           role="tablist"
           aria-label={t.profile.navAriaLabel}
           data-testid="profile-internal-tabs"
-          className="vibe-card rounded-2xl p-1.5 bg-[#FFFDF9] dark:bg-[#18162A] grid grid-cols-2 sm:grid-cols-4 gap-1.5"
+          className="vibe-card rounded-2xl p-1.5 bg-[#FFFDF9] dark:bg-[#18162A] grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-1.5"
         >
           {tabs.map((tab, index) => {
             const Icon = tab.icon;
@@ -384,7 +360,7 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
                           <button
                             type="button"
                             onClick={() => handleOpenCommunityFeed(comm.id)}
-                            className={`min-h-[32px] px-2.5 py-1 rounded-lg border border-[#14141F] dark:border-white/25 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer touch-manipulation active:scale-95 transition-transform duration-100 ${accent.chipBg}`}
+                            className={`min-h-[44px] md:min-h-[32px] px-2.5 py-1 rounded-lg border border-[#14141F] dark:border-white/25 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer touch-manipulation active:scale-95 transition-transform duration-100 ${accent.chipBg}`}
                           >
                             <span>{localize(comm.name)}</span>
                             <ArrowUpRight className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -429,7 +405,7 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
                               aria-pressed={selected}
                               aria-label={`${label} (${post.reactions[kind]})`}
                               onClick={() => reactToTarget('post', post.id, kind)}
-                              className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer touch-manipulation active:scale-95 transition-colors duration-100 ${
+                              className={`min-h-[44px] min-w-[44px] md:min-h-[38px] md:min-w-0 px-2.5 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation active:scale-95 transition-colors duration-100 ${
                                 selected
                                   ? 'border-[#14141F] bg-[#FFE4B8] text-[#14141F] dark:border-[#FFE4B8] dark:bg-[#FFE4B8] dark:text-[#14141F]'
                                   : 'border-[#14141F]/25 dark:border-white/15 bg-[#FFFDF9] dark:bg-[#25223C] text-slate-700 dark:text-slate-200'
@@ -451,7 +427,7 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
                             [post.id]: !prev[post.id],
                           }))
                         }
-                        className="min-h-[38px] px-3 rounded-xl border border-[#14141F]/25 dark:border-white/15 bg-[#FFFDF9] dark:bg-[#25223C] text-xs font-bold text-[#14141F] dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer touch-manipulation active:scale-95"
+                        className="min-h-[44px] md:min-h-[38px] px-3 rounded-xl border border-[#14141F]/25 dark:border-white/15 bg-[#FFFDF9] dark:bg-[#25223C] text-xs font-bold text-[#14141F] dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer touch-manipulation active:scale-95"
                       >
                         <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>
@@ -506,12 +482,12 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
                               setCommentDrafts((prev) => ({ ...prev, [post.id]: e.target.value }))
                             }
                             placeholder={t.vibe.commentPlaceholder}
-                            className="flex-1 min-w-0 min-h-[40px] px-3 rounded-xl border-2 border-[#14141F]/25 dark:border-white/15 bg-[#FFFDF9] dark:bg-[#1D1B2E] text-xs text-[#14141F] dark:text-white focus:outline-none focus:border-[#14141F] dark:focus:border-[#FFE4B8]"
+                            className="flex-1 min-w-0 min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/25 dark:border-white/15 bg-[#FFFDF9] dark:bg-[#1D1B2E] text-base sm:text-xs text-[#14141F] dark:text-white focus:outline-none focus:border-[#14141F] dark:focus:border-[#FFE4B8]"
                           />
                           <button
                             type="submit"
                             aria-label={t.vibe.postComment}
-                            className="min-h-[40px] px-3 rounded-xl border-2 border-[#14141F] bg-[#14141F] text-white dark:border-white/25 dark:bg-[#FFE4B8] dark:text-[#14141F] text-xs font-bold inline-flex items-center gap-1 cursor-pointer touch-manipulation active:scale-95 shrink-0"
+                            className="min-h-[44px] min-w-[44px] px-3 rounded-xl border-2 border-[#14141F] bg-[#14141F] text-white dark:border-white/25 dark:bg-[#FFE4B8] dark:text-[#14141F] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer touch-manipulation active:scale-95 shrink-0"
                           >
                             <Send className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>{t.vibe.postComment}</span>
@@ -560,7 +536,7 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
               <div
                 role="group"
                 aria-label={t.profile.activitiesTitle}
-                className="flex items-center gap-1.5 overflow-x-auto flex-nowrap scrollbar-none pb-0.5"
+                className="flex flex-wrap items-center gap-1.5"
               >
                 {(
                   [
@@ -578,7 +554,7 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
                       type="button"
                       aria-pressed={active}
                       onClick={() => setActivityFilter(opt.id)}
-                      className={`min-h-[38px] px-3 rounded-xl border-2 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer touch-manipulation active:scale-95 transition-colors duration-100 ${
+                      className={`min-h-[44px] md:min-h-[38px] px-3 rounded-xl border-2 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer touch-manipulation active:scale-95 transition-colors duration-100 ${
                         active
                           ? 'border-[#14141F] bg-[#14141F] text-white dark:border-white/30 dark:bg-[#FFE4B8] dark:text-[#14141F]'
                           : 'border-[#14141F]/30 dark:border-white/20 bg-[#FAF6F0] dark:bg-[#17152B] text-slate-700 dark:text-slate-200'
@@ -635,7 +611,7 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
                 {filteredActivities.map((item) => (
                   <li
                     key={item.id}
-                    className="rounded-xl border-2 border-[#14141F]/20 dark:border-white/15 bg-[#FAF6F0] dark:bg-[#17152B] px-3.5 py-3 flex items-center justify-between gap-3"
+                    className="rounded-xl border-2 border-[#14141F]/20 dark:border-white/15 bg-[#FAF6F0] dark:bg-[#17152B] px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -671,7 +647,7 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
                         }
                         setActivePillar(item.targetPillar);
                       }}
-                      className="shrink-0 min-h-[38px] px-3 rounded-xl border-2 border-[#14141F]/30 dark:border-white/20 bg-[#FFFDF9] dark:bg-[#25223C] text-xs font-bold text-[#14141F] dark:text-slate-100 inline-flex items-center gap-1 cursor-pointer touch-manipulation active:scale-95"
+                      className="shrink-0 self-start sm:self-center min-h-[44px] md:min-h-[38px] px-3 rounded-xl border-2 border-[#14141F]/30 dark:border-white/20 bg-[#FFFDF9] dark:bg-[#25223C] text-xs font-bold text-[#14141F] dark:text-slate-100 inline-flex items-center gap-1 cursor-pointer touch-manipulation active:scale-95"
                     >
                       <span>{t.profile.viewInAppBtn}</span>
                       <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -764,7 +740,7 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
           ) : (
             <div
               data-testid="profile-communities-grid"
-              className="grid grid-cols-1 sm:grid-cols-2 gap-3.5"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3.5"
             >
               {joinedCommunities.map((community) => {
                 const accent = COMMUNITY_CARD_ACCENTS[community.accentColor];
@@ -830,11 +806,11 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
                       )}
                     </div>
 
-                    <div className="pt-2.5 border-t border-[#14141F]/15 dark:border-white/15 flex items-center gap-2">
+                    <div className="pt-2.5 border-t border-[#14141F]/15 dark:border-white/15 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => handleOpenCommunityFeed(community.id)}
-                        className="flex-1 min-h-[40px] px-3 rounded-xl border-2 border-[#14141F] bg-[#14141F] text-white dark:border-white/25 dark:bg-[#FFE4B8] dark:text-[#14141F] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation active:scale-95"
+                        className="flex-1 min-w-[140px] min-h-[44px] md:min-h-[40px] px-3 rounded-xl border-2 border-[#14141F] bg-[#14141F] text-white dark:border-white/25 dark:bg-[#FFE4B8] dark:text-[#14141F] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation active:scale-95"
                       >
                         <span>{t.profile.openCommunityFeedBtn}</span>
                         <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -844,7 +820,7 @@ export function ProfileTabsSection({ activeTab, onTabChange }: ProfileTabsSectio
                         type="button"
                         aria-label={`${t.profile.leaveCommunityBtn} ${localize(community.name)}`}
                         onClick={() => toggleCommunityMembership(community.id)}
-                        className="min-h-[40px] px-3 rounded-xl border-2 border-[#14141F]/35 dark:border-white/20 bg-[#FFFDF9] dark:bg-[#1D1B2E] text-[#C81E4B] dark:text-[#FF7A96] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer touch-manipulation active:scale-95 shrink-0"
+                        className="min-h-[44px] md:min-h-[40px] px-3 rounded-xl border-2 border-[#14141F]/35 dark:border-white/20 bg-[#FFFDF9] dark:bg-[#1D1B2E] text-[#C81E4B] dark:text-[#FF7A96] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer touch-manipulation active:scale-95 shrink-0"
                       >
                         <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{t.profile.leaveCommunityBtn}</span>

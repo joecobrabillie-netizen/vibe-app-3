@@ -8,9 +8,11 @@ import {
   createQuestState,
   deleteDirectMessageState,
   dismissReportState,
-  grantDemoXpState,
+  editDirectMessageState,
   joinQuestState,
+  markDmDeliveredState,
   markThreadReadState,
+  mergeServerDirectMessagesState,
   reactToDiscussionState,
   reactToPostState,
   resolveReportHideState,
@@ -19,8 +21,11 @@ import {
   switchDemoProfileState,
   toggleArchiveQuestState,
   toggleDirectMessageReactionState,
+  togglePinConversationState,
+  togglePinDirectMessageState,
   toggleUserSuspensionState,
   updateProfileCustomizationState,
+  upsertDirectMessageFromServerState,
   votePollState,
   votePostPollState,
 } from '../logic/storeState';
@@ -31,7 +36,10 @@ import type { ServerNotificationPayload } from '../logic/unfilteredDiscussions';
 import type { SidequestsSnapshotResponse } from '../logic/sidequests';
 import { getAgeGroup, makeId } from '../logic/vibeRules';
 import {
+  DirectMessage,
   DirectMessageAttachment,
+  DirectMessageForwardMeta,
+  DirectMessageReplyPreview,
   DiscussionCategory,
   Poll,
   PostAttachments,
@@ -72,7 +80,6 @@ export type Action =
       timestamp?: number;
     }
   | { type: 'RESET_DEMO' }
-  | { type: 'GRANT_DEMO_XP'; amount: number }
   | { type: 'JOIN_QUEST'; questId: string }
   | { type: 'ADVANCE_QUEST_STEP'; questId: string; delta?: number }
   | { type: 'COMPLETE_QUEST'; questId: string; timestamp?: number }
@@ -168,11 +175,23 @@ export type Action =
       recipientId: string;
       body: string;
       attachment?: DirectMessageAttachment;
+      replyTo?: DirectMessageReplyPreview;
+      forwardedFrom?: DirectMessageForwardMeta;
       timestamp?: number;
     }
-  | { type: 'MARK_DM_THREAD_READ'; partnerId: string }
+  | { type: 'MARK_DM_THREAD_READ'; partnerId: string; readAt?: string }
+  | { type: 'MARK_DM_DELIVERED'; partnerId: string; deliveredAt?: string }
+  | { type: 'EDIT_DIRECT_MESSAGE'; messageId: string; body: string; timestamp?: number }
   | { type: 'DELETE_DIRECT_MESSAGE'; messageId: string }
   | { type: 'TOGGLE_DM_REACTION'; messageId: string; emoji: string }
+  | { type: 'TOGGLE_PIN_DM'; messageId: string }
+  | { type: 'TOGGLE_PIN_CONVERSATION'; partnerId: string }
+  | { type: 'UPSERT_SERVER_DM'; message: DirectMessage }
+  | {
+      type: 'HYDRATE_DIRECT_MESSAGES';
+      messages: DirectMessage[];
+      pinnedPartnerIds?: string[];
+    }
   | {
       type: 'UPDATE_PROFILE_CUSTOMIZATION';
       profileId: string;
@@ -182,7 +201,8 @@ export type Action =
       type: 'HYDRATE_PROGRESSION_STATE';
       profileId: string;
       completedQuestIds: string[];
-      totalRecordedXp: number;
+      totalXp: number;
+      peerXpByProfileId?: Record<string, number>;
     }
   | {
       type: 'HYDRATE_UNFILTERED_POLLS';
@@ -355,9 +375,6 @@ export function vibeReducer(state: VibeDemoState, action: Action): VibeDemoState
 
     case 'RESET_DEMO':
       return DEMO_SEED_STATE;
-
-    case 'GRANT_DEMO_XP':
-      return grantDemoXpState(state, action.amount);
 
     case 'JOIN_QUEST':
       return joinQuestState(state, action.questId);
@@ -572,11 +589,21 @@ export function vibeReducer(state: VibeDemoState, action: Action): VibeDemoState
         action.body,
         action.timestamp,
         action.id,
-        action.attachment
+        action.attachment,
+        {
+          replyTo: action.replyTo,
+          forwardedFrom: action.forwardedFrom,
+        }
       );
 
     case 'MARK_DM_THREAD_READ':
-      return markThreadReadState(state, action.partnerId);
+      return markThreadReadState(state, action.partnerId, action.readAt);
+
+    case 'MARK_DM_DELIVERED':
+      return markDmDeliveredState(state, action.partnerId, action.deliveredAt);
+
+    case 'EDIT_DIRECT_MESSAGE':
+      return editDirectMessageState(state, action.messageId, action.body, action.timestamp);
 
     case 'DELETE_DIRECT_MESSAGE':
       return deleteDirectMessageState(state, action.messageId);
@@ -584,12 +611,23 @@ export function vibeReducer(state: VibeDemoState, action: Action): VibeDemoState
     case 'TOGGLE_DM_REACTION':
       return toggleDirectMessageReactionState(state, action.messageId, action.emoji);
 
+    case 'TOGGLE_PIN_DM':
+      return togglePinDirectMessageState(state, action.messageId);
+
+    case 'TOGGLE_PIN_CONVERSATION':
+      return togglePinConversationState(state, action.partnerId);
+
+    case 'UPSERT_SERVER_DM':
+      return upsertDirectMessageFromServerState(state, action.message);
+
+    case 'HYDRATE_DIRECT_MESSAGES':
+      return mergeServerDirectMessagesState(state, action.messages, action.pinnedPartnerIds);
+
     case 'UPDATE_PROFILE_CUSTOMIZATION':
       return updateProfileCustomizationState(state, action.profileId, action.draft);
 
     case 'HYDRATE_PROGRESSION_STATE': {
-      const { profileId, completedQuestIds, totalRecordedXp } = action;
-      const seedProfile = DEMO_SEED_STATE.profiles.find((p) => p.id === profileId);
+      const { profileId, completedQuestIds, totalXp, peerXpByProfileId } = action;
       const nextQuestProgress = { ...(state.questProgress[profileId] ?? {}) };
       let questChanged = false;
       for (const qId of completedQuestIds) {
@@ -599,17 +637,21 @@ export function vibeReducer(state: VibeDemoState, action: Action): VibeDemoState
         }
       }
 
-      const targetXpFloor = seedProfile ? seedProfile.xp + Math.max(0, totalRecordedXp) : null;
+      const safeTotalXp = Math.max(0, Math.floor(totalXp));
       let xpChanged = false;
-      const nextProfiles =
-        targetXpFloor !== null
-          ? state.profiles.map((p) => {
-              if (p.id !== profileId) return p;
-              if (p.xp >= targetXpFloor) return p;
-              xpChanged = true;
-              return { ...p, xp: targetXpFloor };
-            })
-          : state.profiles;
+      const nextProfiles = state.profiles.map((p) => {
+        const authoritativeXp =
+          p.id === profileId
+            ? safeTotalXp
+            : peerXpByProfileId && typeof peerXpByProfileId[p.id] === 'number'
+              ? Math.max(0, Math.floor(peerXpByProfileId[p.id]))
+              : null;
+        if (authoritativeXp === null || p.xp === authoritativeXp) {
+          return p;
+        }
+        xpChanged = true;
+        return { ...p, xp: authoritativeXp };
+      });
 
       if (!questChanged && !xpChanged) return state;
 

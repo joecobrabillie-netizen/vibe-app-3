@@ -138,7 +138,7 @@ export function DiscoverSearchBar({
                 setFocused(true);
               }}
               aria-label={t.discover.clearSearch}
-              className="min-w-[44px] min-h-[40px] rounded-lg inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-black/8 dark:hover:bg-white/10 cursor-pointer touch-manipulation transition-colors"
+              className="min-w-[44px] min-h-[44px] rounded-lg inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-black/8 dark:hover:bg-white/10 cursor-pointer touch-manipulation transition-colors"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -204,7 +204,7 @@ export function DiscoverSearchBar({
                 <button
                   type="button"
                   onClick={onClearHistory}
-                  className="min-h-[36px] px-2.5 rounded-lg text-xs font-semibold text-[#C81E4B] dark:text-[#FF7A96] hover:bg-[#FFE2DB]/50 dark:hover:bg-white/10 inline-flex items-center gap-1 cursor-pointer"
+                  className="min-h-[44px] md:min-h-[36px] px-2.5 rounded-lg text-xs font-semibold text-[#C81E4B] dark:text-[#FF7A96] hover:bg-[#FFE2DB]/50 dark:hover:bg-white/10 inline-flex items-center gap-1 cursor-pointer touch-manipulation"
                 >
                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{t.discover.clearHistoryBtn}</span>

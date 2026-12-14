@@ -69,6 +69,7 @@ export function DiscussionsSection() {
     openCreateFor,
     setReportTarget,
     showToast,
+    refreshProgression,
   } = useVibe();
 
   const [categoryFilter, setCategoryFilter] = useState<DiscussionCategoryFilter>('all');
@@ -218,6 +219,7 @@ export function DiscussionsSection() {
       }
 
       await refreshLoadedSlice();
+      void refreshProgression();
       return { ok: true };
     },
     [
@@ -226,6 +228,7 @@ export function DiscussionsSection() {
       isGuest,
       mapValidationError,
       refreshLoadedSlice,
+      refreshProgression,
       showToast,
       t.unfiltered.signInToInteract,
       t.validation.requiredText,
@@ -464,7 +467,7 @@ export function DiscussionsSection() {
         <button
           type="button"
           onClick={() => openCreateFor('discussion')}
-          className="vibe-btn-brutal min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#57E6B1] hover:bg-[#3FD89F] text-[#14141F] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap touch-manipulation"
+          className="vibe-btn-brutal min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-xl bg-[#57E6B1] hover:bg-[#3FD89F] text-[#14141F] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap touch-manipulation"
         >
           <Plus className="w-3.5 h-3.5" aria-hidden="true" />
           <span>{t.unfiltered.newOpenDiscussion}</span>
@@ -489,7 +492,7 @@ export function DiscussionsSection() {
               data-category-filter="all"
               aria-pressed={categoryFilter === 'all'}
               onClick={() => setCategoryFilter('all')}
-              className={`min-h-[38px] px-3 py-1.5 rounded-xl border-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[color,background-color,border-color,box-shadow] duration-150 touch-manipulation ${
+              className={`min-h-[44px] md:min-h-[38px] px-3 py-1.5 rounded-xl border-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[color,background-color,border-color,box-shadow] duration-150 touch-manipulation ${
                 categoryFilter === 'all'
                   ? 'bg-[#FFD659] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F]'
                   : 'bg-[#FAF6F0] text-slate-700 border-[#14141F]/25 hover:border-[#14141F] dark:bg-[#17152B] dark:text-slate-200 dark:border-white/20 dark:hover:border-white/40'
@@ -510,7 +513,7 @@ export function DiscussionsSection() {
                   data-category-filter={cat.id}
                   aria-pressed={active}
                   onClick={() => setCategoryFilter(cat.id)}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-xl border-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[color,background-color,border-color,box-shadow] duration-150 touch-manipulation ${
+                  className={`min-h-[44px] md:min-h-[38px] px-3 py-1.5 rounded-xl border-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[color,background-color,border-color,box-shadow] duration-150 touch-manipulation ${
                     active
                       ? cat.chipActiveClass
                       : 'bg-[#FAF6F0] text-slate-700 border-[#14141F]/25 hover:border-[#14141F] dark:bg-[#17152B] dark:text-slate-200 dark:border-white/20 dark:hover:border-white/40'
@@ -545,7 +548,7 @@ export function DiscussionsSection() {
                   data-debate-filter={id}
                   aria-pressed={active}
                   onClick={() => setDebateFilter(id)}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-xl border-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[color,background-color,border-color,box-shadow] duration-150 touch-manipulation ${
+                  className={`min-h-[44px] md:min-h-[38px] px-3 py-1.5 rounded-xl border-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-[color,background-color,border-color,box-shadow] duration-150 touch-manipulation ${
                     active
                       ? activeClass
                       : 'bg-white text-slate-700 border-[#14141F]/30 hover:border-[#14141F] hover:bg-[#FAF6F0] dark:bg-[#17152B] dark:text-slate-200 dark:border-white/20 dark:hover:bg-[#25223C]'
@@ -585,7 +588,7 @@ export function DiscussionsSection() {
                 setCategoryFilter('all');
                 setDebateFilter('all');
               }}
-              className="vibe-btn-brutal min-h-[40px] px-4 py-2 rounded-xl bg-[#FFD659] hover:bg-[#FCCB3B] text-[#14141F] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="vibe-btn-brutal min-h-[44px] px-4 py-2 rounded-xl bg-[#FFD659] hover:bg-[#FCCB3B] text-[#14141F] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{t.unfiltered.resetDiscussionFilters}</span>

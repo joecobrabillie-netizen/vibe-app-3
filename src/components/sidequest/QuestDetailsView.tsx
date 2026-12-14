@@ -18,6 +18,7 @@ import {
   COLLECTIVE_CADENCE_META,
   computeCollectiveProgress,
 } from '../../logic/collectiveQuests';
+import { getQuestVibePointsReward } from '../../logic/progression';
 import { normalizeQuestDetails } from '../../logic/sidequests';
 import { Quest } from '../../types/vibe';
 import { CollectiveTeamPanel } from './CollectiveTeamPanel';
@@ -190,7 +191,7 @@ export function QuestDetailsView({
 
         {/* Title & Detailed Mission Brief */}
         <div className="space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-[#6E44FF] dark:text-[#57E6B1]">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#6E44FF] dark:text-[#57E6B1]">
             <span>{t.sidequest.filters[quest.scope]}</span>
             <span aria-hidden="true">·</span>
             <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300">
@@ -223,7 +224,7 @@ export function QuestDetailsView({
         </div>
 
         {/* 9-Field Structured Summary Tiles */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-2 xl:grid-cols-4 gap-3">
           <div className="rounded-xl border-2 border-[#14141F]/15 dark:border-white/15 bg-white dark:bg-[#19162E] p-3 space-y-1">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               {t.sidequest.categoryLabel}
@@ -249,7 +250,7 @@ export function QuestDetailsView({
               {t.sidequest.rewardLabel}
             </span>
             <p className="font-mono text-sm font-extrabold text-[#0D7366] dark:text-[#57E6B1]">
-              +{details.xpReward} XP · +{details.xpReward * 5} VIBE
+              +{details.xpReward} XP · +{getQuestVibePointsReward(details.difficulty, Boolean(quest.isCollective))} VIBE
             </p>
           </div>
         </div>

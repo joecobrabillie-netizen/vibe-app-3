@@ -7,6 +7,7 @@ import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { getUserProfileByUid, upsertUserProfile } from './src/db/profiles.ts';
 import {
+  awardStarterBonusInDb,
   getUserProgression,
   recordRealXpEvent,
   syncUnlockedBadgesInDb,
@@ -262,14 +263,31 @@ async function startServer() {
     }
   });
 
-  // --- PROGRESSION SYNC ROUTES (Real XP history, completed quests, unlocked badges) ---
+  // --- PROGRESSION SYNC ROUTES (Centralized XP, Points VIBE, completed quests, unlocked badges) ---
+  const parseOptionalPostsCount = (raw: unknown): number | undefined => {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) return undefined;
+    return Math.min(10_000, Math.floor(n));
+  };
+
   app.get('/api/progression/me', requireAuth, async (req: AuthRequest, res) => {
     try {
-      const progression = await getUserProgression(req.user!.uid);
+      const clientPostsCount = parseOptionalPostsCount(req.query.postsCount);
+      const progression = await getUserProgression(req.user!.uid, { clientPostsCount });
       res.json({ progression });
     } catch (error: unknown) {
       console.error('GET /api/progression/me error:', error);
       res.status(500).json({ error: 'Unable to load progression.' });
+    }
+  });
+
+  app.post('/api/progression/me/starter', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const progression = await awardStarterBonusInDb(req.user!.uid);
+      res.json({ progression });
+    } catch (error: unknown) {
+      console.error('POST /api/progression/me/starter error:', error);
+      res.status(500).json({ error: 'Unable to award starter bonus.' });
     }
   });
 
@@ -290,12 +308,12 @@ async function startServer() {
 
   app.post('/api/progression/me/badges', requireAuth, async (req: AuthRequest, res) => {
     try {
-      const rawIds = Array.isArray((req.body as { badgeIds?: unknown })?.badgeIds)
-        ? ((req.body as { badgeIds: unknown[] }).badgeIds.filter(
-            (id): id is string => typeof id === 'string'
-          ))
+      const rawBody = (req.body ?? {}) as { badgeIds?: unknown; postsCount?: unknown };
+      const rawIds = Array.isArray(rawBody.badgeIds)
+        ? rawBody.badgeIds.filter((id): id is string => typeof id === 'string')
         : [];
-      const unlockedBadges = await syncUnlockedBadgesInDb(req.user!.uid, rawIds);
+      const clientPostsCount = parseOptionalPostsCount(rawBody.postsCount);
+      const unlockedBadges = await syncUnlockedBadgesInDb(req.user!.uid, rawIds, clientPostsCount);
       res.json({ unlockedBadges });
     } catch (error: unknown) {
       console.error('POST /api/progression/me/badges error:', error);
@@ -310,7 +328,8 @@ async function startServer() {
       return;
     }
     try {
-      const progression = await getUserProgression(`demo:${profileId}`);
+      const clientPostsCount = parseOptionalPostsCount(req.query.postsCount);
+      const progression = await getUserProgression(`demo:${profileId}`, { clientPostsCount });
       res.json({ progression });
     } catch (error: unknown) {
       console.error('GET /api/progression/demo error:', error);
@@ -345,12 +364,16 @@ async function startServer() {
       return;
     }
     try {
-      const rawIds = Array.isArray((req.body as { badgeIds?: unknown })?.badgeIds)
-        ? ((req.body as { badgeIds: unknown[] }).badgeIds.filter(
-            (id): id is string => typeof id === 'string'
-          ))
+      const rawBody = (req.body ?? {}) as { badgeIds?: unknown; postsCount?: unknown };
+      const rawIds = Array.isArray(rawBody.badgeIds)
+        ? rawBody.badgeIds.filter((id): id is string => typeof id === 'string')
         : [];
-      const unlockedBadges = await syncUnlockedBadgesInDb(`demo:${profileId}`, rawIds);
+      const clientPostsCount = parseOptionalPostsCount(rawBody.postsCount);
+      const unlockedBadges = await syncUnlockedBadgesInDb(
+        `demo:${profileId}`,
+        rawIds,
+        clientPostsCount
+      );
       res.json({ unlockedBadges });
     } catch (error: unknown) {
       console.error('POST /api/progression/demo/badges error:', error);
@@ -852,7 +875,10 @@ async function startServer() {
   const resolveDemoDiscussionActor = async (profileId: string): Promise<DiscussionDbActor> => {
     const birthDate = DEMO_AUTHORITATIVE_BIRTHDATES[profileId];
     const isMinor = getAgeGroup(birthDate).ageGroup === '15-17';
-    const profileRow = await getUserProfileByUid(`demo:${profileId}`);
+    const [profileRow, progression] = await Promise.all([
+      getUserProfileByUid(`demo:${profileId}`),
+      getUserProgression(`demo:${profileId}`).catch(() => null),
+    ]);
     const defaults = DEMO_PROFILE_CREATOR_INFO[profileId] ?? {
       name: 'Membre VIBE',
       username: 'membre.vibe',
@@ -864,7 +890,7 @@ async function startServer() {
       userId: profileId,
       name: profileRow?.displayName || defaults.name,
       username: profileRow?.username || defaults.username,
-      xp: defaults.xp,
+      xp: progression?.totalXp ?? defaults.xp,
       role: defaults.role,
       isMinor,
     };

@@ -219,7 +219,7 @@ export function DiscussionCard({
                       setEditError(null);
                     }}
                     aria-label={`${t.unfiltered.editComment}: ${comment.body.slice(0, 32)}`}
-                    className="min-h-[32px] px-2 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-[#DCD0FF]/60 hover:text-[#14141F] dark:hover:bg-white/10 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    className="min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-0 px-2 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-[#DCD0FF]/60 hover:text-[#14141F] dark:hover:bg-white/10 inline-flex items-center justify-center gap-1 cursor-pointer transition-colors touch-manipulation"
                   >
                     <Pencil className="w-3 h-3" aria-hidden="true" />
                     <span>{t.unfiltered.editComment}</span>
@@ -228,7 +228,7 @@ export function DiscussionCard({
                     type="button"
                     onClick={() => void onDeleteComment(comment.id)}
                     aria-label={`${t.unfiltered.deleteComment}: ${comment.body.slice(0, 32)}`}
-                    className="min-h-[32px] px-2 rounded-lg text-[11px] font-semibold text-[#C81E4B] dark:text-[#FF7A96] hover:bg-[#FF6688]/15 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    className="min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-0 px-2 rounded-lg text-[11px] font-semibold text-[#C81E4B] dark:text-[#FF7A96] hover:bg-[#FF6688]/15 inline-flex items-center justify-center gap-1 cursor-pointer transition-colors touch-manipulation"
                   >
                     <Trash2 className="w-3 h-3" aria-hidden="true" />
                     <span>{t.unfiltered.deleteComment}</span>
@@ -241,7 +241,7 @@ export function DiscussionCard({
                     onClick={() => void onHideContent('comment', comment.id)}
                     aria-label={`${t.unfiltered.hideContent}: ${comment.body.slice(0, 32)}`}
                     title={t.unfiltered.hideContent}
-                    className="min-h-[32px] px-2 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    className="min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-0 px-2 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 inline-flex items-center justify-center gap-1 cursor-pointer transition-colors touch-manipulation"
                   >
                     <EyeOff className="w-3 h-3" aria-hidden="true" />
                     <span>{t.unfiltered.hideContent}</span>
@@ -251,7 +251,7 @@ export function DiscussionCard({
                     onClick={() => onBlockAuthor(comment.authorId)}
                     aria-label={`${t.unfiltered.blockAuthor} ${comment.authorName}`}
                     title={t.unfiltered.blockAuthor}
-                    className="min-h-[32px] px-2 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-[#FFE3EA] hover:text-[#C81E4B] dark:hover:bg-[#3A1624] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    className="min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-0 px-2 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-[#FFE3EA] hover:text-[#C81E4B] dark:hover:bg-[#3A1624] inline-flex items-center justify-center gap-1 cursor-pointer transition-colors touch-manipulation"
                   >
                     <ShieldBan className="w-3 h-3" aria-hidden="true" />
                     <span>{t.unfiltered.blockAuthor}</span>
@@ -268,7 +268,7 @@ export function DiscussionCard({
                     }
                     aria-label={`${t.unfiltered.report}: ${comment.body.slice(0, 32)}`}
                     title={t.unfiltered.report}
-                    className="min-h-[32px] min-w-[32px] px-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-[#C81E4B] dark:hover:text-[#FF7A96] hover:bg-[#FF6688]/10 inline-flex items-center justify-center cursor-pointer transition-colors"
+                    className="min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-[32px] px-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-[#C81E4B] dark:hover:text-[#FF7A96] hover:bg-[#FF6688]/10 inline-flex items-center justify-center cursor-pointer transition-colors touch-manipulation"
                   >
                     <Flag className="w-3 h-3" aria-hidden="true" />
                   </button>
@@ -288,7 +288,7 @@ export function DiscussionCard({
                   if (editError) setEditError(null);
                 }}
                 aria-label={t.unfiltered.editComment}
-                className="w-full p-2.5 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-white dark:bg-[#1E1C36] text-xs text-[#14141F] dark:text-white"
+                className="w-full p-2.5 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-white dark:bg-[#1E1C36] text-base sm:text-xs text-[#14141F] dark:text-white"
               />
               {editError && (
                 <p role="alert" className="text-[11px] font-semibold text-[#C81E4B] dark:text-[#FF7A96]">
@@ -302,7 +302,7 @@ export function DiscussionCard({
                     setEditingCommentId(null);
                     setEditError(null);
                   }}
-                  className="min-h-[34px] px-3 rounded-lg border border-[#14141F]/25 dark:border-white/20 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  className="min-h-[44px] md:min-h-[34px] px-3 rounded-lg border border-[#14141F]/25 dark:border-white/20 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer touch-manipulation"
                 >
                   <X className="w-3 h-3" aria-hidden="true" />
                   <span>{t.modals.cancel}</span>
@@ -311,7 +311,7 @@ export function DiscussionCard({
                   type="button"
                   disabled={savingEdit}
                   onClick={() => void handleSaveEdit(comment.id)}
-                  className="min-h-[34px] px-3 rounded-lg border-2 border-[#14141F] bg-[#57E6B1] text-[#14141F] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                  className="min-h-[44px] md:min-h-[34px] px-3 rounded-lg border-2 border-[#14141F] bg-[#57E6B1] text-[#14141F] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 touch-manipulation"
                 >
                   <Check className="w-3 h-3" aria-hidden="true" />
                   <span>{t.unfiltered.saveComment}</span>
@@ -337,7 +337,7 @@ export function DiscussionCard({
                     aria-pressed={active}
                     aria-label={`${t.vibe.reactions[kind]} (${count})`}
                     onClick={() => void onToggleReaction('comment', comment.id, kind)}
-                    className={`min-h-[30px] px-2 py-0.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 tabular-nums cursor-pointer transition-colors ${
+                    className={`min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-0 px-2.5 py-0.5 rounded-lg border text-[11px] font-bold inline-flex items-center justify-center gap-1 tabular-nums cursor-pointer transition-colors touch-manipulation ${
                       active
                         ? 'bg-[#DCD0FF] text-[#14141F] border-[#14141F] dark:bg-[#6E44FF] dark:text-white dark:border-white/30'
                         : 'bg-white dark:bg-[#1E1C36] text-slate-600 dark:text-slate-300 border-[#14141F]/15 dark:border-white/15 hover:bg-[#FAF6F0] dark:hover:bg-[#272445]'
@@ -364,7 +364,7 @@ export function DiscussionCard({
               }}
               aria-expanded={isReplying}
               aria-label={`${t.unfiltered.replyAction} à ${comment.authorName}`}
-              className="min-h-[30px] px-2.5 rounded-lg border border-[#14141F]/20 dark:border-white/20 bg-white dark:bg-[#1E1C36] hover:bg-[#FFD659]/50 dark:hover:bg-[#272445] text-[11px] font-bold text-[#14141F] dark:text-slate-200 inline-flex items-center gap-1 cursor-pointer transition-colors"
+              className="min-h-[44px] md:min-h-[32px] px-2.5 rounded-lg border border-[#14141F]/20 dark:border-white/20 bg-white dark:bg-[#1E1C36] hover:bg-[#FFD659]/50 dark:hover:bg-[#272445] text-[11px] font-bold text-[#14141F] dark:text-slate-200 inline-flex items-center gap-1 cursor-pointer transition-colors touch-manipulation"
             >
               <CornerDownRight className="w-3 h-3" aria-hidden="true" />
               <span>{t.unfiltered.replyAction}</span>
@@ -395,14 +395,14 @@ export function DiscussionCard({
                   }
                 }}
                 placeholder={`${t.unfiltered.replyAction} @${comment.authorUsername}…`}
-                className="w-full sm:flex-1 min-h-[40px] px-3 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-white dark:bg-[#141226] text-xs text-[#14141F] dark:text-white"
+                className="w-full sm:flex-1 min-h-[44px] px-3 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-white dark:bg-[#141226] text-base sm:text-xs text-[#14141F] dark:text-white"
               />
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   disabled={submittingReply}
                   onClick={() => void handleSubmitReply(comment.id)}
-                  className="min-h-[40px] px-3.5 rounded-xl border-2 border-[#14141F] bg-[#6E44FF] hover:bg-[#5E35EB] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  className="min-h-[44px] px-3.5 rounded-xl border-2 border-[#14141F] bg-[#6E44FF] hover:bg-[#5E35EB] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60 touch-manipulation"
                 >
                   <Send className="w-3 h-3" aria-hidden="true" />
                   <span>{t.unfiltered.sendReply}</span>
@@ -411,7 +411,7 @@ export function DiscussionCard({
                   type="button"
                   onClick={() => setReplyTargetId(null)}
                   aria-label={t.modals.cancel}
-                  className="min-h-[40px] min-w-[40px] rounded-xl border-2 border-[#14141F]/20 dark:border-white/20 inline-flex items-center justify-center cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] rounded-xl border-2 border-[#14141F]/20 dark:border-white/20 inline-flex items-center justify-center cursor-pointer touch-manipulation"
                 >
                   <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -475,7 +475,7 @@ export function DiscussionCard({
               aria-pressed={discussion.isFollowed}
               aria-label={`${discussion.isFollowed ? t.unfiltered.followingDiscussion : t.unfiltered.followDiscussion}: ${discussionTitle}`}
               onClick={() => void onToggleFollow(discussion.id)}
-              className={`min-h-[38px] px-3 py-1.5 rounded-xl border-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors touch-manipulation ${
+              className={`min-h-[44px] md:min-h-[38px] px-3 py-1.5 rounded-xl border-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors touch-manipulation ${
                 discussion.isFollowed
                   ? 'bg-[#FFD659] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F] dark:bg-[#57E6B1] dark:text-[#14141F]'
                   : 'bg-white dark:bg-[#17152B] text-[#14141F] dark:text-slate-200 border-[#14141F] dark:border-white/25 hover:bg-[#FAF6F0] dark:hover:bg-[#23203A]'
@@ -503,7 +503,7 @@ export function DiscussionCard({
                   onClick={() => void onHideContent('discussion', discussion.id)}
                   aria-label={`${t.unfiltered.hideContent}: ${discussionTitle}`}
                   title={t.unfiltered.hideContent}
-                  className="min-h-[38px] px-2.5 rounded-xl border-2 border-[#14141F]/20 dark:border-white/20 bg-white dark:bg-[#17152B] text-slate-700 dark:text-slate-200 hover:bg-[#FAF6F0] dark:hover:bg-[#23203A] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  className="min-h-[44px] min-w-[44px] md:min-h-[38px] md:min-w-0 px-2.5 rounded-xl border-2 border-[#14141F]/20 dark:border-white/20 bg-white dark:bg-[#17152B] text-slate-700 dark:text-slate-200 hover:bg-[#FAF6F0] dark:hover:bg-[#23203A] text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors touch-manipulation"
                 >
                   <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
                   <span className="hidden sm:inline">{t.unfiltered.hideContent}</span>
@@ -514,7 +514,7 @@ export function DiscussionCard({
                   onClick={() => onBlockAuthor(discussion.authorId)}
                   aria-label={`${t.unfiltered.blockAuthor} ${discussion.authorName}`}
                   title={t.unfiltered.blockAuthor}
-                  className="min-h-[38px] px-2.5 rounded-xl border-2 border-[#14141F]/20 dark:border-white/20 bg-white dark:bg-[#17152B] text-slate-700 dark:text-slate-200 hover:bg-[#FFE3EA] hover:text-[#C81E4B] hover:border-[#C81E4B] dark:hover:bg-[#3A1624] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  className="min-h-[44px] min-w-[44px] md:min-h-[38px] md:min-w-0 px-2.5 rounded-xl border-2 border-[#14141F]/20 dark:border-white/20 bg-white dark:bg-[#17152B] text-slate-700 dark:text-slate-200 hover:bg-[#FFE3EA] hover:text-[#C81E4B] hover:border-[#C81E4B] dark:hover:bg-[#3A1624] text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors touch-manipulation"
                 >
                   <ShieldBan className="w-3.5 h-3.5" aria-hidden="true" />
                   <span className="hidden sm:inline">{t.unfiltered.blockAuthor}</span>
@@ -532,7 +532,7 @@ export function DiscussionCard({
                   }
                   aria-label={`${t.unfiltered.report}: ${discussionTitle}`}
                   title={t.unfiltered.report}
-                  className="min-h-[38px] min-w-[38px] rounded-xl border-2 border-[#14141F]/20 dark:border-white/20 bg-white dark:bg-[#17152B] text-slate-600 dark:text-slate-300 hover:text-[#C81E4B] hover:border-[#C81E4B] hover:bg-[#FFE3EA] dark:hover:bg-[#3A1624] inline-flex items-center justify-center cursor-pointer transition-colors"
+                  className="min-h-[44px] min-w-[44px] md:min-h-[38px] md:min-w-[38px] rounded-xl border-2 border-[#14141F]/20 dark:border-white/20 bg-white dark:bg-[#17152B] text-slate-600 dark:text-slate-300 hover:text-[#C81E4B] hover:border-[#C81E4B] hover:bg-[#FFE3EA] dark:hover:bg-[#3A1624] inline-flex items-center justify-center cursor-pointer transition-colors touch-manipulation"
                 >
                   <Flag className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -585,7 +585,7 @@ export function DiscussionCard({
                 whileTap={{ scale: 0.92 }}
                 transition={SPRING_SNAPPY}
                 onClick={() => void onToggleReaction('discussion', discussion.id, kind)}
-                className={`min-h-[40px] px-3 py-1.5 rounded-xl border-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer tabular-nums transition-colors touch-manipulation ${
+                className={`min-h-[44px] min-w-[44px] md:min-h-[40px] md:min-w-0 px-3 py-1.5 rounded-xl border-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer tabular-nums transition-colors touch-manipulation ${
                   active
                     ? 'bg-[#DCD0FF] text-[#14141F] border-[#14141F] shadow-[2px_2px_0_#14141F] dark:bg-[#6E44FF] dark:text-white dark:border-white/30'
                     : 'bg-[#FAF6F0] dark:bg-[#17152B] text-slate-700 dark:text-slate-200 border-[#14141F]/20 dark:border-white/20 hover:border-[#14141F]'

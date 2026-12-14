@@ -111,21 +111,21 @@ export function DiscoverEventCard({
         </button>
 
         {/* Event Body */}
-        <div className="p-4 space-y-2.5">
+        <div className="p-4 space-y-1.5 md:space-y-2.5">
           <button
             type="button"
             onClick={() => onOpenCommunity(event.communityId)}
-            className="text-left text-[11px] font-bold text-[#6E44FF] dark:text-[#C5B3FF] hover:underline cursor-pointer truncate max-w-full block"
+            className="min-h-[44px] md:min-h-0 inline-flex items-center text-left text-[11px] font-bold text-[#6E44FF] dark:text-[#C5B3FF] hover:underline cursor-pointer max-w-full touch-manipulation"
           >
-            {t.discover.events.organizedByPrefix} {communityName}
+            <span className="truncate">{t.discover.events.organizedByPrefix} {communityName}</span>
           </button>
 
           <button
             type="button"
             onClick={() => onOpenDetail(event.id)}
-            className="text-left font-display text-base font-bold text-[#14141F] dark:text-white hover:text-[#6E44FF] dark:hover:text-[#C5B3FF] transition-colors cursor-pointer line-clamp-2"
+            className="min-h-[44px] md:min-h-0 flex items-center text-left font-display text-base font-bold text-[#14141F] dark:text-white hover:text-[#6E44FF] dark:hover:text-[#C5B3FF] transition-colors cursor-pointer touch-manipulation"
           >
-            {title}
+            <span className="line-clamp-2">{title}</span>
           </button>
 
           <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed line-clamp-2">
@@ -163,7 +163,7 @@ export function DiscoverEventCard({
           </span>
         </span>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => onOpenDetail(event.id)}

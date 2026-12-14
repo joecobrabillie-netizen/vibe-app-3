@@ -1,4 +1,5 @@
 import {
+  DAILY_POST_XP_CAP,
   DEFAULT_RANK_THRESHOLDS,
   EXTREME_QUEST_XP,
   getLevelProgress,
@@ -8,6 +9,7 @@ import {
   POST_XP_REWARD,
   SMALL_QUEST_XP,
   type RankThresholdsMap,
+  type VibeRankStatus,
 } from './vibeRules.ts';
 
 export type BadgeRarity = 'rare' | 'epic' | 'legendary';
@@ -23,7 +25,91 @@ export type BadgeIconKey =
   | 'layers'
   | 'crown';
 
-export type RealXpActionType = 'quest_completed' | 'post_published';
+export type RealXpActionType = 'quest_completed' | 'post_published' | 'starter_bonus';
+
+export type VibePointActionType =
+  | 'quest_completed'
+  | 'collective_quest_completed'
+  | 'post_published'
+  | 'poll_voted'
+  | 'discussion_created'
+  | 'discussion_commented'
+  | 'event_rsvp'
+  | 'starter_bonus';
+
+export const VIBE_POINT_REWARDS = {
+  starterBonus: 50,
+  questEasy: 15,
+  questGrand: 40,
+  questExtreme: 80,
+  collectiveQuestBonus: 25,
+  postPublished: 10,
+  dailyPostPointsCap: 50,
+  pollVoted: 5,
+  discussionCreated: 15,
+  dailyDiscussionPointsCap: 45,
+  discussionCommented: 5,
+  dailyCommentPointsCap: 50,
+  eventRsvp: 10,
+} as const;
+
+export const STARTER_XP_BONUS = 50;
+
+export const PROGRESSION_RULES = {
+  xp: {
+    purpose: {
+      fr: 'Score de maîtrise permanent qui détermine ton Niveau, les 7 Rangs officiels (Bronze → VIBEUR), ta certification VIBEUR et les classements SIDEQUEST.',
+      en: 'Permanent mastery score driving your Level, the 7 official Ranks (Bronze → VIBEUR), VIBEUR certification, and SIDEQUEST leaderboards.',
+    },
+    sources: [
+      {
+        fr: `Quêtes SIDEQUEST validées : +${SMALL_QUEST_XP} XP (Facile), +${GRAND_QUEST_XP} XP (Moyen/Difficile), +${EXTREME_QUEST_XP} XP (Extrême).`,
+        en: `Validated SIDEQUEST missions: +${SMALL_QUEST_XP} XP (Easy), +${GRAND_QUEST_XP} XP (Medium/Hard), +${EXTREME_QUEST_XP} XP (Extreme).`,
+      },
+      {
+        fr: `Publications VIBE : +${POST_XP_REWARD} XP par post original (plafonné à ${DAILY_POST_XP_CAP} XP / jour).`,
+        en: `VIBE posts: +${POST_XP_REWARD} XP per original post (capped at ${DAILY_POST_XP_CAP} XP / day).`,
+      },
+      {
+        fr: `Bonus d’accueil unique à la création du compte : +${STARTER_XP_BONUS} XP.`,
+        en: `One-time onboarding starter bonus: +${STARTER_XP_BONUS} XP.`,
+      },
+    ],
+  },
+  vibePoints: {
+    purpose: {
+      fr: 'Score d’engagement communautaire qui reflète ta participation aux débats, sondages, événements et missions. Indépendant des seuils de rang et des classements XP.',
+      en: 'Community engagement score reflecting your participation in debates, polls, events, and missions. Independent from rank thresholds and XP leaderboards.',
+    },
+    sources: [
+      {
+        fr: `Quêtes validées : +${VIBE_POINT_REWARDS.questEasy} / +${VIBE_POINT_REWARDS.questGrand} / +${VIBE_POINT_REWARDS.questExtreme} VIBE (+${VIBE_POINT_REWARDS.collectiveQuestBonus} VIBE en équipe collective).`,
+        en: `Completed quests: +${VIBE_POINT_REWARDS.questEasy} / +${VIBE_POINT_REWARDS.questGrand} / +${VIBE_POINT_REWARDS.questExtreme} VIBE (+${VIBE_POINT_REWARDS.collectiveQuestBonus} VIBE collective team bonus).`,
+      },
+      {
+        fr: `Sondages & événements : +${VIBE_POINT_REWARDS.pollVoted} VIBE par vote UNFILTERED, +${VIBE_POINT_REWARDS.eventRsvp} VIBE par inscription événement.`,
+        en: `Polls & events: +${VIBE_POINT_REWARDS.pollVoted} VIBE per UNFILTERED vote, +${VIBE_POINT_REWARDS.eventRsvp} VIBE per event RSVP.`,
+      },
+      {
+        fr: `Débats & posts : +${VIBE_POINT_REWARDS.postPublished} VIBE par post, +${VIBE_POINT_REWARDS.discussionCreated} VIBE par débat lancé, +${VIBE_POINT_REWARDS.discussionCommented} VIBE par réponse.`,
+        en: `Debates & posts: +${VIBE_POINT_REWARDS.postPublished} VIBE per post, +${VIBE_POINT_REWARDS.discussionCreated} VIBE per debate, +${VIBE_POINT_REWARDS.discussionCommented} VIBE per reply.`,
+      },
+    ],
+  },
+} as const;
+
+export function getQuestVibePointsReward(
+  difficulty: 'easy' | 'medium' | 'hard' | 'extreme',
+  isCollective: boolean = false
+): number {
+  const base =
+    difficulty === 'extreme'
+      ? VIBE_POINT_REWARDS.questExtreme
+      : difficulty === 'medium' || difficulty === 'hard'
+        ? VIBE_POINT_REWARDS.questGrand
+        : VIBE_POINT_REWARDS.questEasy;
+  return isCollective ? base + VIBE_POINT_REWARDS.collectiveQuestBonus : base;
+}
 
 export interface XpHistoryEntry {
   id: string;
@@ -32,6 +118,16 @@ export interface XpHistoryEntry {
   labelFr: string;
   labelEn: string;
   xpAmount: number;
+  createdAt: string;
+}
+
+export interface VibePointHistoryEntry {
+  id: string;
+  actionType: VibePointActionType;
+  sourceId: string;
+  labelFr: string;
+  labelEn: string;
+  pointsAmount: number;
   createdAt: string;
 }
 
@@ -59,6 +155,40 @@ export interface ProgressionMetrics {
   postsCount: number;
   joinedCommunitiesCount: number;
   rankThresholds?: Partial<RankThresholdsMap>;
+}
+
+export interface CentralizedProgressionSnapshot {
+  totalXp: number;
+  totalRecordedXp: number;
+  vibePoints: number;
+  xpHistory: XpHistoryEntry[];
+  vibePointsHistory: VibePointHistoryEntry[];
+  completedQuests: CompletedQuestEntry[];
+  completedQuestsCount: number;
+  postsCount: number;
+  joinedCommunitiesCount: number;
+  unlockedBadges: UnlockedBadgeRecord[];
+  rankThresholds: RankThresholdsMap;
+  peerXpByProfileId: Record<string, number>;
+}
+
+export interface CentralizedProgressionView {
+  xp: number;
+  vibePoints: number;
+  completedQuestsCount: number;
+  postsCount: number;
+  joinedCommunitiesCount: number;
+  levelSummary: ProgressionSummary;
+  rankStatus: VibeRankStatus;
+  badges: {
+    unlocked: EvaluatedBadge[];
+    locked: EvaluatedBadge[];
+    all: EvaluatedBadge[];
+  };
+  xpHistory: XpHistoryEntry[];
+  vibePointsHistory: VibePointHistoryEntry[];
+  completedQuests: CompletedQuestEntry[];
+  rules: typeof PROGRESSION_RULES;
 }
 
 export interface ProgressionBadgeDefinition {
@@ -334,6 +464,10 @@ export function getBadgeDefinitionById(
   return PROGRESSION_BADGES.find((b) => b.id === badgeId);
 }
 
+/**
+ * Evaluates badges strictly against real verified progression metrics.
+ * Persisted timestamps are retained ONLY when the badge's current real conditions hold.
+ */
 export function evaluateProgressionBadges(
   metrics: ProgressionMetrics,
   persistedUnlockedMap: Record<string, string> = {}
@@ -344,8 +478,8 @@ export function evaluateProgressionBadges(
 } {
   const all: EvaluatedBadge[] = PROGRESSION_BADGES.map((definition) => {
     const res = definition.evaluate(metrics);
-    const unlockedAt = persistedUnlockedMap[definition.id];
-    const unlocked = res.unlocked || Boolean(unlockedAt);
+    const unlocked = res.unlocked;
+    const unlockedAt = unlocked ? persistedUnlockedMap[definition.id] : undefined;
     const percent = unlocked
       ? 100
       : Math.min(99, Math.max(0, Math.round((res.current / Math.max(1, res.target)) * 100)));
@@ -413,20 +547,61 @@ export function getProfileProgressionSummary(
   };
 }
 
+export function buildCentralizedProgressionView(params: {
+  xp: number;
+  vibePoints: number;
+  completedQuestsCount: number;
+  postsCount: number;
+  joinedCommunitiesCount: number;
+  rankThresholds?: Partial<RankThresholdsMap>;
+  persistedUnlockedMap?: Record<string, string>;
+  xpHistory?: XpHistoryEntry[];
+  vibePointsHistory?: VibePointHistoryEntry[];
+  completedQuests?: CompletedQuestEntry[];
+}): CentralizedProgressionView {
+  const safeXp = Math.max(0, Math.floor(params.xp));
+  const safeVibePoints = Math.max(0, Math.floor(params.vibePoints));
+  const thresholds = normalizeRankThresholds(params.rankThresholds);
+
+  return {
+    xp: safeXp,
+    vibePoints: safeVibePoints,
+    completedQuestsCount: Math.max(0, Math.floor(params.completedQuestsCount)),
+    postsCount: Math.max(0, Math.floor(params.postsCount)),
+    joinedCommunitiesCount: Math.max(0, Math.floor(params.joinedCommunitiesCount)),
+    levelSummary: getProfileProgressionSummary(safeXp, thresholds),
+    rankStatus: getRankFromXP(safeXp, thresholds),
+    badges: evaluateProgressionBadges(
+      {
+        xp: safeXp,
+        completedQuestsCount: params.completedQuestsCount,
+        postsCount: params.postsCount,
+        joinedCommunitiesCount: params.joinedCommunitiesCount,
+        rankThresholds: thresholds,
+      },
+      params.persistedUnlockedMap ?? {}
+    ),
+    xpHistory: params.xpHistory ?? [],
+    vibePointsHistory: params.vibePointsHistory ?? [],
+    completedQuests: params.completedQuests ?? [],
+    rules: PROGRESSION_RULES,
+  };
+}
+
 export interface RealXpEventPayload {
-  actionType: RealXpActionType;
+  actionType: 'quest_completed' | 'post_published';
   sourceId: string;
   labelFr: string;
   labelEn: string;
   xpAmount: number;
   questMeta?: {
-    scope: 'daily' | 'weekly' | 'global' | 'friend';
+    scope: 'daily' | 'weekly' | 'global' | 'friend' | 'event';
     difficulty: 'easy' | 'medium' | 'hard' | 'extreme';
     category: string;
   };
 }
 
-const VALID_SCOPES = new Set(['daily', 'weekly', 'global', 'friend']);
+const VALID_SCOPES = new Set(['daily', 'weekly', 'global', 'friend', 'event']);
 const VALID_DIFFICULTIES = new Set(['easy', 'medium', 'hard', 'extreme']);
 
 /**
@@ -483,7 +658,7 @@ export function validateRealXpEventPayload(
         labelEn,
         xpAmount,
         questMeta: {
-          scope: scope as 'daily' | 'weekly' | 'global' | 'friend',
+          scope: scope as 'daily' | 'weekly' | 'global' | 'friend' | 'event',
           difficulty: difficulty as 'easy' | 'medium' | 'hard' | 'extreme',
           category,
         },
@@ -491,7 +666,7 @@ export function validateRealXpEventPayload(
     };
   }
 
-  // post_published
+  // post_published (server enforces daily cap of 100 XP/day)
   if (xpAmount < 1 || xpAmount > POST_XP_REWARD) {
     return { ok: false, error: 'Post XP out of allowed bounds.' };
   }
@@ -503,7 +678,8 @@ export function validateRealXpEventPayload(
       sourceId,
       labelFr,
       labelEn,
-      xpAmount,
+      xpAmount: POST_XP_REWARD,
     },
   };
 }
+

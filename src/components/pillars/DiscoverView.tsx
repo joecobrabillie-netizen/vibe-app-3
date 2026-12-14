@@ -83,6 +83,7 @@ export function DiscoverView() {
     setActivePillar,
     showToast,
     refreshDbNotifications,
+    refreshProgression,
     markNotificationsRead,
   } = useVibe();
 
@@ -461,6 +462,9 @@ export function DiscoverView() {
         if (res.ok) {
           setEventsVersion((v) => v + 1);
           await refreshDbNotifications();
+          if (res.userAttending) {
+            void refreshProgression();
+          }
         }
       } finally {
         setRsvpBusyEventId(null);
@@ -474,6 +478,7 @@ export function DiscoverView() {
       activeFirebaseUser,
       currentUser.id,
       refreshDbNotifications,
+      refreshProgression,
     ]
   );
 
@@ -640,7 +645,7 @@ export function DiscoverView() {
         </div>
 
         {loadingRecs && !page ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3 sm:gap-4">
             {[0, 1].map((idx) => (
               <div
                 key={idx}
@@ -654,7 +659,7 @@ export function DiscoverView() {
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3 sm:gap-4">
               {items.map((community) => (
                 <DiscoverCommunityCard
                   key={`${params.id}_${community.id}`}
@@ -740,7 +745,7 @@ export function DiscoverView() {
           onClearHistory={() => void handleClearHistory()}
         />
 
-        <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap scrollbar-none pb-0.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {categories.map((cat) => {
             const active = category === cat.id;
             return (
@@ -810,7 +815,7 @@ export function DiscoverView() {
                     <Compass className="w-4 h-4 text-[#6E44FF]" aria-hidden="true" />
                     <span>{t.discover.resultsGroups.communities}</span>
                   </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3 sm:gap-4">
                     {searchResults.communities.map((comm) => (
                       <DiscoverCommunityCard
                         key={`hit_${comm.id}`}
@@ -831,7 +836,7 @@ export function DiscoverView() {
                     <Calendar className="w-4 h-4 text-[#FF7A59]" aria-hidden="true" />
                     <span>{t.discover.resultsGroups.events}</span>
                   </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3">
                     {searchResults.events.map((ev) => (
                       <button
                         key={ev.id}
@@ -872,7 +877,7 @@ export function DiscoverView() {
                     <Flame className="w-4 h-4 text-[#FF7A59]" aria-hidden="true" />
                     <span>{t.discover.resultsGroups.quests}</span>
                   </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3">
                     {searchResults.quests.map((q) => (
                       <button
                         key={q.id}
@@ -905,7 +910,7 @@ export function DiscoverView() {
                     <Users className="w-4 h-4 text-[#0D7366] dark:text-[#57E6B1]" aria-hidden="true" />
                     <span>{t.discover.resultsGroups.users}</span>
                   </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3">
                     {searchResults.users.map((u) => (
                       <div key={u.uid} className="vibe-card rounded-2xl p-4 flex items-center gap-3">
                         <SafeImage
@@ -936,7 +941,7 @@ export function DiscoverView() {
                     <Tag className="w-4 h-4 text-[#D94826]" aria-hidden="true" />
                     <span>{t.discover.resultsGroups.themes}</span>
                   </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3">
                     {searchResults.themes.map((th) => (
                       <button
                         key={th.id}
@@ -995,7 +1000,7 @@ export function DiscoverView() {
             </div>
 
             {/* Event Format Filters */}
-            <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap scrollbar-none pb-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {eventTypeTabs.map((tab) => {
                 const active = eventTypeFilter === tab.id;
                 const count = eventsFeed?.typeCounts?.[tab.id] ?? 0;
@@ -1034,7 +1039,7 @@ export function DiscoverView() {
                     <button
                       type="button"
                       onClick={() => void handleMarkEventsNotificationsRead()}
-                      className="min-h-[36px] px-3 rounded-lg border-2 border-[#14141F]/25 dark:border-white/20 bg-white dark:bg-[#231F3D] text-[11px] font-bold cursor-pointer"
+                      className="min-h-[44px] md:min-h-[36px] px-3 rounded-lg border-2 border-[#14141F]/25 dark:border-white/20 bg-white dark:bg-[#231F3D] text-[11px] font-bold cursor-pointer touch-manipulation"
                     >
                       {t.discover.events.markAllEventsRead}
                     </button>
@@ -1062,7 +1067,7 @@ export function DiscoverView() {
                               key={rem.eventId}
                               type="button"
                               onClick={() => handleOpenEventDetail(rem.eventId)}
-                              className="min-h-[38px] px-3 py-1.5 rounded-xl border-2 border-[#14141F] bg-[#FFF0A6] text-[#14141F] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:brightness-95"
+                              className="min-h-[44px] md:min-h-[38px] px-3 py-1.5 rounded-xl border-2 border-[#14141F] bg-[#FFF0A6] text-[#14141F] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:brightness-95 touch-manipulation"
                             >
                               <Bell className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                               <span className="truncate max-w-[180px]">{remTitle}</span>
@@ -1085,7 +1090,7 @@ export function DiscoverView() {
                             <button
                               type="button"
                               onClick={() => handleOpenEventDetail(notif.eventId)}
-                              className={`text-left hover:underline cursor-pointer truncate ${
+                              className={`min-h-[44px] md:min-h-0 py-1.5 md:py-0 text-left hover:underline cursor-pointer min-w-0 flex-1 truncate touch-manipulation ${
                                 notif.read
                                   ? 'text-slate-500 dark:text-slate-400'
                                   : 'font-bold text-[#14141F] dark:text-white'
@@ -1107,7 +1112,7 @@ export function DiscoverView() {
 
             {/* Events Grid */}
             {loadingEvents && !eventsFeed ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3 sm:gap-4">
                 {[0, 1].map((idx) => (
                   <div
                     key={idx}
@@ -1121,7 +1126,7 @@ export function DiscoverView() {
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3 sm:gap-4">
                   {eventsFeed.items.map((ev) => (
                     <DiscoverEventCard
                       key={ev.id}
@@ -1198,7 +1203,7 @@ export function DiscoverView() {
       )}
 
       {/* Featured Quests & Active Creators */}
-      <motion.div variants={STAGGER_CONTAINER} className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4 pt-2">
+      <motion.div variants={STAGGER_CONTAINER} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3 md:gap-4 pt-2">
         <motion.section variants={STAGGER_ITEM} className="vibe-card rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display text-base font-bold flex items-center gap-1.5">
@@ -1227,7 +1232,7 @@ export function DiscoverView() {
 
         <motion.section variants={STAGGER_ITEM} className="vibe-card rounded-2xl p-5 space-y-3">
           <h2 className="font-display text-base font-bold">{t.discover.creatorsTitle}</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-2.5">
             {profiles.map((p) => (
               <div
                 key={p.id}

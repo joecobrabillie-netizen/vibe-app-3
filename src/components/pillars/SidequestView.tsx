@@ -25,10 +25,6 @@ import {
   normalizeQuestDetails,
   resolveEffectiveQuestStatus,
 } from '../../logic/sidequests';
-import {
-  evaluateUnlockedAchievements,
-  getRankFromXP,
-} from '../../logic/vibeRules';
 import { QuestScope } from '../../types/vibe';
 import { RanksDrawerModal } from '../modals/RanksDrawerModal';
 import { QuestDetailsView } from '../sidequest/QuestDetailsView';
@@ -62,12 +58,12 @@ export function SidequestView() {
     firebaseUser,
     isCloudConnected,
     authStatus,
-    state: { quests, achievements },
+    state: { quests },
     userQuestProgress,
     userQuestSteps,
     collectiveTeamsByQuestId,
     myPendingInvites,
-    userPostsCount,
+    centralizedProgression,
     locale,
     t,
     localize,
@@ -77,7 +73,6 @@ export function SidequestView() {
     joinCollectiveTeam,
     respondCollectiveInvite,
     openCreateFor,
-    rankThresholds,
     sidequestRanksPageOpen,
     setSidequestRanksPageOpen,
   } = useVibe();
@@ -188,20 +183,9 @@ export function SidequestView() {
       });
   }, [quests, scopeFilter]);
 
-  const completedCount = useMemo(
-    () => quests.filter((q) => userQuestProgress[q.id] === 'completed').length,
-    [quests, userQuestProgress]
-  );
-
-  const unlockedIds = useMemo(
-    () =>
-      evaluateUnlockedAchievements(achievements, currentUser.xp, completedCount, userPostsCount),
-    [achievements, currentUser.xp, completedCount, userPostsCount]
-  );
-
-  const rankStatus = getRankFromXP(currentUser.xp, rankThresholds);
+  const { rankStatus, vibePoints, badges: centralizedBadges } = centralizedProgression;
   const tierColors = getTierColors(rankStatus.currentRank.tier);
-  const vibePoints = currentUser.xp * 5;
+  const unlockedBadgesCount = centralizedBadges.unlocked.length;
   const timerPercent = Math.min(99, Math.max(64, Math.round(((900 - secondsLeft) / 900) * 100) + 22));
 
   const handleCompleteWithFeedback = async (questId: string, xpAmount: number, sourceKey: string) => {
@@ -324,8 +308,14 @@ export function SidequestView() {
         <section className="vibe-card relative overflow-visible rounded-2xl p-5 flex flex-col justify-between gap-4">
           {/* Top Status Row: VIBE Points & Current Official Rank Pill */}
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border-2 border-[#6E44FF] bg-[#FAF7F2] dark:bg-[#19162E] text-sm font-bold tabular-nums">
-              <span>{vibePoints.toLocaleString()}</span>
+            <div
+              className="inline-flex items-center gap-2 px-3 py-1 rounded-full border-2 border-[#6E44FF] bg-[#FAF7F2] dark:bg-[#19162E] text-sm font-bold tabular-nums"
+              title={t.sidequest.vibeEngagementTag}
+            >
+              <span>{vibePoints.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US')}</span>
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                {t.sidequest.vibePointsLabel}
+              </span>
               <span
                 aria-hidden="true"
                 className="w-5 h-5 rounded-full bg-[#D4AF37] text-[#14141F] text-[11px] font-extrabold inline-flex items-center justify-center border border-[#14141F]"
@@ -454,6 +444,10 @@ export function SidequestView() {
               </div>
             </div>
 
+            <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
+              {t.sidequest.xpVsVibeHint}
+            </p>
+
             {/* Bottom Row: Streak, Medals & "View All Ranks" Drawer Button */}
             <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
               <div className="flex items-center gap-3 text-xs font-semibold">
@@ -465,7 +459,7 @@ export function SidequestView() {
                 <div className="flex items-center gap-1" aria-label={t.sidequest.badgesTitle}>
                   <Medal
                     className={`w-4 h-4 ${
-                      unlockedIds.length >= 1
+                      unlockedBadgesCount >= 1
                         ? 'text-[#D97706]'
                         : 'text-slate-300 dark:text-slate-600'
                     }`}
@@ -473,7 +467,7 @@ export function SidequestView() {
                   />
                   <Medal
                     className={`w-4 h-4 ${
-                      unlockedIds.length >= 2
+                      unlockedBadgesCount >= 3
                         ? 'text-[#64748B] dark:text-slate-300'
                         : 'text-slate-300 dark:text-slate-600'
                     }`}
@@ -481,12 +475,15 @@ export function SidequestView() {
                   />
                   <Medal
                     className={`w-4 h-4 ${
-                      unlockedIds.length >= 3
+                      unlockedBadgesCount >= 6
                         ? 'text-[#EAB308]'
                         : 'text-slate-300 dark:text-slate-600'
                     }`}
                     aria-hidden="true"
                   />
+                  <span className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300 ml-0.5">
+                    {unlockedBadgesCount}/{centralizedBadges.all.length}
+                  </span>
                 </div>
               </div>
 
@@ -578,11 +575,11 @@ export function SidequestView() {
                 </div>
               </div>
 
-              <div className="relative pt-2 border-t border-black/10 dark:border-white/10 flex items-center justify-between gap-3">
+              <div className="relative pt-2 border-t border-black/10 dark:border-white/10 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
                 <button
                   type="button"
                   onClick={() => setSelectedQuestId(featuredQuest.id)}
-                  className="text-xs font-extrabold tabular-nums text-[#5129D6] dark:text-[#7DD3FC] hover:underline cursor-pointer"
+                  className="min-h-[44px] md:min-h-[36px] inline-flex items-center text-xs font-extrabold tabular-nums text-[#5129D6] dark:text-[#7DD3FC] hover:underline cursor-pointer touch-manipulation"
                 >
                   +{featuredQuest.xpReward} XP · {t.sidequest.openDetails} →
                 </button>
@@ -688,7 +685,7 @@ export function SidequestView() {
                         setBusyInviteId(null);
                       }
                     }}
-                    className="min-h-[40px] px-3 py-1.5 rounded-xl border-2 border-[#14141F]/25 dark:border-white/20 text-xs font-bold hover:bg-slate-100 dark:hover:bg-[#282447] cursor-pointer disabled:opacity-50"
+                    className="min-h-[44px] px-3 py-1.5 rounded-xl border-2 border-[#14141F]/25 dark:border-white/20 text-xs font-bold hover:bg-slate-100 dark:hover:bg-[#282447] cursor-pointer disabled:opacity-50 touch-manipulation"
                   >
                     {t.sidequest.collective.declineInvite}
                   </button>
@@ -706,7 +703,7 @@ export function SidequestView() {
                         setBusyInviteId(null);
                       }
                     }}
-                    className="vibe-btn-brutal min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#57E6B1] hover:bg-[#41d89f] text-[#14141F] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                    className="vibe-btn-brutal min-h-[44px] px-3.5 py-1.5 rounded-xl bg-[#57E6B1] hover:bg-[#41d89f] text-[#14141F] text-xs font-extrabold cursor-pointer disabled:opacity-50 touch-manipulation"
                   >
                     {t.sidequest.collective.acceptInvite}
                   </button>
@@ -722,7 +719,7 @@ export function SidequestView() {
         variants={STAGGER_ITEM}
         role="tablist"
         aria-label={t.sidequest.scopesAriaLabel}
-        className="vibe-card flex items-center gap-1.5 p-1 rounded-xl overflow-x-auto flex-nowrap scrollbar-none"
+        className="vibe-card flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl"
       >
         {filterTabs.map((tab) => {
           const active = scopeFilter === tab.id;
@@ -762,7 +759,7 @@ export function SidequestView() {
       ) : (
         <motion.div
           variants={STAGGER_CONTAINER}
-          className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3 md:gap-4"
         >
           {visibleQuests.map((quest) => {
             const team = quest.isCollective ? collectiveTeamsByQuestId[quest.id] ?? null : null;
@@ -945,7 +942,7 @@ export function SidequestView() {
                     <button
                       type="button"
                       onClick={() => setSelectedQuestId(quest.id)}
-                      className="font-bold text-[#6E44FF] dark:text-[#7DD3FC] hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                      className="min-h-[44px] md:min-h-[34px] px-1.5 -ml-1.5 md:ml-0 font-bold text-[#6E44FF] dark:text-[#7DD3FC] hover:underline inline-flex items-center gap-0.5 cursor-pointer touch-manipulation"
                     >
                       <span>{t.sidequest.openDetails}</span>
                       <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1055,44 +1052,78 @@ export function SidequestView() {
       {/* SIDEQUEST Leaderboards (Friends · Community · Global) */}
       <SidequestLeaderboardSection />
 
-      {/* Achievement Badges */}
-      <section className="space-y-3 pt-2">
-        <h2 className="font-display text-lg font-bold flex items-center gap-2">
-          <Award className="w-5 h-5 text-[#6E44FF] dark:text-[#57E6B1]" aria-hidden="true" />
-          <span>{t.sidequest.badgesTitle}</span>
-        </h2>
-        <motion.div variants={STAGGER_CONTAINER} className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-          {achievements.map((badge) => {
-            const isUnlocked = unlockedIds.includes(badge.id);
+      {/* Unified Progression Badges (100% synced with Profile Badges) */}
+      <section data-testid="sidequest-badges-section" className="space-y-3 pt-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="space-y-0.5">
+            <h2 className="font-display text-lg font-bold flex items-center gap-2">
+              <Award className="w-5 h-5 text-[#6E44FF] dark:text-[#57E6B1]" aria-hidden="true" />
+              <span>
+                {t.sidequest.badgesTitle} ({unlockedBadgesCount}/{centralizedBadges.all.length})
+              </span>
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              {t.sidequest.badgesSubtitle}
+            </p>
+          </div>
+        </div>
+        <motion.div variants={STAGGER_CONTAINER} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
+          {centralizedBadges.all.map((badge) => {
+            const isUnlocked = badge.unlocked;
+            const unit = locale === 'fr' ? badge.unitFr : badge.unitEn;
+            const rarityLabel =
+              badge.definition.rarity === 'rare'
+                ? t.profile.rarityRare
+                : badge.definition.rarity === 'epic'
+                  ? t.profile.rarityEpic
+                  : t.profile.rarityLegendary;
             return (
               <motion.div
-                key={badge.id}
+                key={badge.definition.id}
+                data-testid={`sidequest-badge-card-${badge.definition.id}`}
+                data-badge-state={isUnlocked ? 'unlocked' : 'locked'}
                 variants={STAGGER_ITEM}
                 whileHover={canHover ? { y: -2 } : undefined}
                 transition={SPRING_SNAPPY}
-                className={`vibe-card rounded-2xl p-4 space-y-1.5 ${
+                className={`vibe-card rounded-2xl p-4 flex flex-col justify-between gap-2.5 ${
                   isUnlocked
                     ? 'bg-[#EEF8F2] dark:bg-[#192826]'
                     : 'opacity-85'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-display font-bold text-sm">
-                    {localize(badge.title)}
-                  </span>
-                  <span
-                    className={`text-xs font-bold ${
-                      isUnlocked
-                        ? 'text-[#0D7366] dark:text-[#57E6B1]'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {isUnlocked ? t.sidequest.unlocked : t.sidequest.locked}
-                  </span>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display font-bold text-sm">
+                      {localize(badge.definition.title)}
+                    </span>
+                    <span
+                      className={`text-xs font-bold shrink-0 ${
+                        isUnlocked
+                          ? 'text-[#0D7366] dark:text-[#57E6B1]'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {isUnlocked ? t.sidequest.unlocked : t.sidequest.locked}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    {localize(badge.definition.description)}
+                  </p>
                 </div>
-                <p className="text-xs text-slate-600 dark:text-slate-300">
-                  {localize(badge.description)}
-                </p>
+
+                <div className="pt-2 border-t border-black/10 dark:border-white/10 space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-slate-500 dark:text-slate-400">
+                      {rarityLabel}
+                    </span>
+                    <span className="font-mono font-bold tabular-nums text-[#5129D6] dark:text-[#7DD3FC]">
+                      {badge.current}/{badge.target} {unit}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                    {localize(badge.definition.conditionLabel)}
+                  </p>
+                </div>
               </motion.div>
             );
           })}

@@ -14,6 +14,7 @@ import {
   userBlocks,
   userNotifications,
   userProfiles,
+  vibePointEvents,
   xpEvents,
   type DbQuestConditionItem,
   type SidequestQuestRow,
@@ -42,6 +43,7 @@ import {
   isQuestExpired,
   type SidequestsSnapshotResponse,
 } from '../logic/sidequests.ts';
+import { getQuestVibePointsReward } from '../logic/progression.ts';
 import { getAgeGroup, makeId } from '../logic/vibeRules.ts';
 import type { CollectiveQuestCadence, QuestDifficulty, QuestScope } from '../types/vibe.ts';
 
@@ -1571,6 +1573,11 @@ export async function validateCollectiveQuestInDb(
             target: [completedQuests.uid, completedQuests.questId],
           });
 
+        const vibePointsReward = getQuestVibePointsReward(
+          quest.difficulty as QuestDifficulty,
+          true
+        );
+
         await tx
           .insert(xpEvents)
           .values({
@@ -1583,6 +1590,20 @@ export async function validateCollectiveQuestInDb(
           })
           .onConflictDoNothing({
             target: [xpEvents.uid, xpEvents.actionType, xpEvents.sourceId],
+          });
+
+        await tx
+          .insert(vibePointEvents)
+          .values({
+            uid: recipient.uid,
+            actionType: 'collective_quest_completed',
+            sourceId: quest.id,
+            labelFr: `${quest.titleFr} (${team.teamName})`,
+            labelEn: `${quest.titleEn} (${team.teamName})`,
+            pointsAmount: vibePointsReward,
+          })
+          .onConflictDoNothing({
+            target: [vibePointEvents.uid, vibePointEvents.actionType, vibePointEvents.sourceId],
           });
 
         await tx
@@ -1614,8 +1635,8 @@ export async function validateCollectiveQuestInDb(
           commentId: team.id,
           actorUid: actor.uid,
           actorName: actor.displayName,
-          messageFr: `Mission collective « ${quest.titleFr} » validée ! +${quest.xpReward} XP attribués.`,
-          messageEn: `Collective mission "${quest.titleEn}" validated! +${quest.xpReward} XP awarded.`,
+          messageFr: `Mission collective « ${quest.titleFr} » validée ! +${quest.xpReward} XP et +${vibePointsReward} Points VIBE attribués.`,
+          messageEn: `Collective mission "${quest.titleEn}" validated! +${quest.xpReward} XP and +${vibePointsReward} VIBE Points awarded.`,
           read: false,
         });
       }

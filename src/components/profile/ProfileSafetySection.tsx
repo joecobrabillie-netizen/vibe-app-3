@@ -214,7 +214,7 @@ export function ProfileSafetySection() {
                   params.onSelect(option.value);
                 }}
                 data-testid={`${params.testId}-${option.value}`}
-                className={`min-h-[44px] px-3.5 py-2 rounded-xl border-2 text-xs font-bold inline-flex items-center gap-1.5 transition-[color,background-color,border-color,transform,box-shadow] duration-100 touch-manipulation ${
+                className={`min-h-[44px] max-w-full px-3.5 py-2 rounded-xl border-2 text-xs font-bold text-left inline-flex flex-wrap items-center gap-1.5 transition-[color,background-color,border-color,transform,box-shadow] duration-100 touch-manipulation ${
                   isLocked
                     ? 'border-[#14141F]/25 dark:border-white/15 bg-slate-200/70 dark:bg-white/5 text-slate-500 dark:text-slate-400 cursor-not-allowed opacity-75'
                     : isSelected
@@ -314,7 +314,7 @@ export function ProfileSafetySection() {
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3.5">
           {renderPolicyGroup({
             testId: 'safety-profile-visibility',
             icon: Eye,
@@ -373,7 +373,7 @@ export function ProfileSafetySection() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2.5">
           {notificationItems.map((item) => {
             const enabled = safetySettings.notifications[item.key];
             return (
@@ -452,7 +452,7 @@ export function ProfileSafetySection() {
                 data-testid="safety-block-select"
                 value={selectedBlockId || blockableProfiles[0]?.id || ''}
                 onChange={(e) => setSelectedBlockId(e.target.value)}
-                className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-[#FFFDF9] dark:bg-[#232042] text-sm font-medium text-[#14141F] dark:text-white"
+                className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-[#FFFDF9] dark:bg-[#232042] text-base sm:text-sm font-medium text-[#14141F] dark:text-white"
               >
                 {blockableProfiles.map((member) => (
                   <option key={member.id} value={member.id}>
@@ -489,7 +489,7 @@ export function ProfileSafetySection() {
               <div
                 key={bp.id}
                 data-testid={`blocked-user-row-${bp.id}`}
-                className="rounded-xl border-2 border-[#14141F]/20 dark:border-white/15 bg-[#FFFDF9] dark:bg-[#232042] px-3.5 py-2.5 flex items-center justify-between gap-3"
+                className="rounded-xl border-2 border-[#14141F]/20 dark:border-white/15 bg-[#FFFDF9] dark:bg-[#232042] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <img
@@ -559,7 +559,7 @@ export function ProfileSafetySection() {
               id="safety-report-target"
               value={selectedReportId}
               onChange={(e) => setSelectedReportId(e.target.value)}
-              className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-[#FFFDF9] dark:bg-[#232042] text-sm font-medium text-[#14141F] dark:text-white"
+              className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-[#FFFDF9] dark:bg-[#232042] text-base sm:text-sm font-medium text-[#14141F] dark:text-white"
             >
               <option value="general">{s.reportGeneralOption}</option>
               {reportableProfiles.map((member) => (

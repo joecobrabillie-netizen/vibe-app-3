@@ -135,9 +135,9 @@ export function DiscoverCommunityCard({
               <button
                 type="button"
                 onClick={() => onOpenDetail(community.id)}
-                className="text-left font-display text-base font-bold text-[#14141F] dark:text-white hover:text-[#6E44FF] dark:hover:text-[#C5B3FF] transition-colors cursor-pointer line-clamp-1"
+                className="min-h-[44px] md:min-h-0 flex items-center text-left font-display text-base font-bold text-[#14141F] dark:text-white hover:text-[#6E44FF] dark:hover:text-[#C5B3FF] transition-colors cursor-pointer touch-manipulation"
               >
-                {name}
+                <span className="line-clamp-1">{name}</span>
               </button>
               <p className="font-mono text-xs text-slate-500 dark:text-slate-400 truncate">
                 /{community.slug}
@@ -173,7 +173,7 @@ export function DiscoverCommunityCard({
       </div>
 
       {/* Footer Actions */}
-      <div className="px-4 pb-4 pt-3 border-t-2 border-black/10 dark:border-white/10 flex items-center justify-between gap-2">
+      <div className="px-4 pb-4 pt-3 border-t-2 border-black/10 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => onOpenDetail(community.id)}

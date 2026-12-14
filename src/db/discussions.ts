@@ -29,6 +29,8 @@ import {
   userNotifications,
   userSafetySettings,
 } from './schema.ts';
+import { awardVibePointsIdempotent } from './progression.ts';
+import { VIBE_POINT_REWARDS } from '../logic/progression.ts';
 import type { ReactionKind, SensitivityLevel, UserRole } from '../types/vibe.ts';
 
 export interface DiscussionDbActor {
@@ -748,6 +750,18 @@ export async function createDiscussionInDb(
           });
       })
     );
+    await awardVibePointsIdempotent({
+      uid: actor.uid,
+      actionType: 'discussion_created',
+      sourceId: discussionId,
+      labelFr: input.title,
+      labelEn: input.title,
+      pointsAmount: VIBE_POINT_REWARDS.discussionCreated,
+      dailyCap: VIBE_POINT_REWARDS.dailyDiscussionPointsCap,
+    }).catch((err) => {
+      console.warn('Non-blocking discussion create VIBE points warning:', formatSafePgError(err));
+    });
+
     return { ok: true, discussionId };
   } catch (error) {
     console.error('Database create discussion failed:', formatSafePgError(error));
@@ -945,6 +959,18 @@ export async function addDiscussionCommentInDb(
         await withDbRetry(() => db.insert(userNotifications).values(notificationsToInsert));
       }
     }
+
+    await awardVibePointsIdempotent({
+      uid: actor.uid,
+      actionType: 'discussion_commented',
+      sourceId: commentId,
+      labelFr: `Débat : ${disc.titleFr}`,
+      labelEn: `Debate: ${disc.titleEn}`,
+      pointsAmount: VIBE_POINT_REWARDS.discussionCommented,
+      dailyCap: VIBE_POINT_REWARDS.dailyCommentPointsCap,
+    }).catch((err) => {
+      console.warn('Non-blocking discussion comment VIBE points warning:', formatSafePgError(err));
+    });
 
     return { ok: true, commentId };
   } catch (error) {

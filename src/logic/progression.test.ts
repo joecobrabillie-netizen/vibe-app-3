@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildCentralizedProgressionView,
   evaluateProgressionBadges,
   getProfileProgressionSummary,
+  getQuestVibePointsReward,
   PROGRESSION_BADGES,
+  PROGRESSION_RULES,
   validateRealXpEventPayload,
 } from './progression';
 import { vibeReducer } from '../services/vibeReducer';
@@ -33,6 +36,16 @@ test('getProfileProgressionSummary computes exact level progress and exact remai
   assert.equal(s10k.nextRankNameFr, null);
 });
 
+test('XP and Points VIBE have distinct rules and quest rewards scale deterministically', () => {
+  assert.notEqual(String(PROGRESSION_RULES.xp.purpose.fr), String(PROGRESSION_RULES.vibePoints.purpose.fr));
+  assert.notEqual(String(PROGRESSION_RULES.xp.purpose.en), String(PROGRESSION_RULES.vibePoints.purpose.en));
+  assert.equal(getQuestVibePointsReward('easy', false), 15);
+  assert.equal(getQuestVibePointsReward('medium', false), 40);
+  assert.equal(getQuestVibePointsReward('hard', false), 40);
+  assert.equal(getQuestVibePointsReward('extreme', false), 80);
+  assert.equal(getQuestVibePointsReward('extreme', true), 105);
+});
+
 test('PROGRESSION_BADGES covers rare, epic, and legendary rarities with explicit conditions', () => {
   const rare = PROGRESSION_BADGES.filter((b) => b.rarity === 'rare');
   const epic = PROGRESSION_BADGES.filter((b) => b.rarity === 'epic');
@@ -48,19 +61,28 @@ test('PROGRESSION_BADGES covers rare, epic, and legendary rarities with explicit
   }
 });
 
-test('evaluateProgressionBadges splits unlocked and locked badges strictly by real metrics', () => {
-  const beginner = evaluateProgressionBadges({
-    xp: 0,
-    completedQuestsCount: 0,
-    postsCount: 0,
-    joinedCommunitiesCount: 0,
-  });
-  assert.equal(beginner.unlocked.length, 0);
-  assert.equal(beginner.locked.length, PROGRESSION_BADGES.length);
+test('evaluateProgressionBadges splits unlocked and locked badges strictly by real metrics and ignores bogus persisted IDs', () => {
+  const beginner = evaluateProgressionBadges(
+    {
+      xp: 240,
+      completedQuestsCount: 0,
+      postsCount: 1,
+      joinedCommunitiesCount: 2,
+    },
+    {
+      badge_first_quest: '2026-01-01T00:00:00.000Z',
+      badge_vibeur_legend: '2026-01-01T00:00:00.000Z',
+    }
+  );
+  const beginnerUnlocked = beginner.unlocked.map((b) => b.definition.id);
+  assert.ok(!beginnerUnlocked.includes('badge_first_quest'));
+  assert.ok(!beginnerUnlocked.includes('badge_vibeur_legend'));
+  assert.ok(beginnerUnlocked.includes('badge_first_post'));
+  assert.ok(beginnerUnlocked.includes('badge_community_explorer'));
 
   const activeUser = evaluateProgressionBadges({
-    xp: 505,
-    completedQuestsCount: 1,
+    xp: 530,
+    completedQuestsCount: 2,
     postsCount: 2,
     joinedCommunitiesCount: 2,
   });
@@ -80,6 +102,31 @@ test('evaluateProgressionBadges splits unlocked and locked badges strictly by re
   });
   assert.equal(legend.unlocked.length, PROGRESSION_BADGES.length);
   assert.equal(legend.locked.length, 0);
+});
+
+test('buildCentralizedProgressionView produces identical rank, level, badge, and Points VIBE metrics', () => {
+  const view = buildCentralizedProgressionView({
+    xp: 530,
+    vibePoints: 295,
+    completedQuestsCount: 2,
+    postsCount: 2,
+    joinedCommunitiesCount: 2,
+    xpHistory: [],
+    vibePointsHistory: [],
+    completedQuests: [],
+    persistedUnlockedMap: {
+      badge_vibeur_legend: '2026-01-01T00:00:00.000Z', // should be excluded since XP < 10000
+    },
+  });
+
+  assert.equal(view.xp, 530);
+  assert.equal(view.vibePoints, 295);
+  assert.equal(view.rankStatus.currentRank.tier, 'silver');
+  assert.equal(view.levelSummary.rankNameFr, 'Argent');
+  assert.equal(
+    view.badges.unlocked.some((b) => b.definition.id === 'badge_vibeur_legend'),
+    false
+  );
 });
 
 test('validateRealXpEventPayload accepts only genuine bounded quest and post XP events', () => {
@@ -122,17 +169,29 @@ test('validateRealXpEventPayload accepts only genuine bounded quest and post XP 
   assert.equal(fakeAction.ok, false);
 });
 
-test('HYDRATE_PROGRESSION_STATE restores completed quests and real XP without double-counting', () => {
+test('HYDRATE_PROGRESSION_STATE restores completed quests and authoritative XP without double-counting or inflated client drift', () => {
   const initial = structuredClone(DEMO_SEED_STATE);
+  // Simulate inflated stale client XP that must be corrected to authoritative server totalXp
+  initial.profiles = initial.profiles.map((p) => (p.id === 'user_maya' ? { ...p, xp: 1480 } : p));
+
   const hydrated = vibeReducer(initial, {
     type: 'HYDRATE_PROGRESSION_STATE',
     profileId: 'user_maya',
     completedQuestIds: ['quest_daily_1', 'quest_weekly_1'],
-    totalRecordedXp: 30,
+    totalXp: 530,
+    peerXpByProfileId: {
+      user_maya: 530,
+      user_leo: 240,
+      user_sora: 1240,
+    },
   });
 
   const maya = hydrated.profiles.find((p) => p.id === 'user_maya');
-  assert.equal(maya?.xp, 510);
+  const leo = hydrated.profiles.find((p) => p.id === 'user_leo');
+  const sora = hydrated.profiles.find((p) => p.id === 'user_sora');
+  assert.equal(maya?.xp, 530);
+  assert.equal(leo?.xp, 240);
+  assert.equal(sora?.xp, 1240);
   assert.equal(hydrated.questProgress.user_maya?.quest_daily_1, 'completed');
   assert.equal(hydrated.questProgress.user_maya?.quest_weekly_1, 'completed');
 
@@ -141,7 +200,12 @@ test('HYDRATE_PROGRESSION_STATE restores completed quests and real XP without do
     type: 'HYDRATE_PROGRESSION_STATE',
     profileId: 'user_maya',
     completedQuestIds: ['quest_daily_1', 'quest_weekly_1'],
-    totalRecordedXp: 30,
+    totalXp: 530,
+    peerXpByProfileId: {
+      user_maya: 530,
+      user_leo: 240,
+      user_sora: 1240,
+    },
   });
   assert.equal(rehydrated, hydrated);
 });

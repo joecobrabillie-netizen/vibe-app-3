@@ -20,6 +20,8 @@ import {
   type PollsSnapshotResponse,
   type ValidatedCreatePollPayload,
 } from '../logic/unfilteredPolls.ts';
+import { awardVibePointsIdempotent } from './progression.ts';
+import { VIBE_POINT_REWARDS } from '../logic/progression.ts';
 import type { ReactionKind, SensitivityLevel } from '../types/vibe.ts';
 
 interface SeedPollDefinition {
@@ -463,6 +465,17 @@ export async function castUnfilteredPollVote(
         snapshot,
       };
     }
+
+    await awardVibePointsIdempotent({
+      uid: voterUid,
+      actionType: 'poll_voted',
+      sourceId: pollId,
+      labelFr: `Sondage : ${poll.questionFr}`,
+      labelEn: `Poll: ${poll.questionEn}`,
+      pointsAmount: VIBE_POINT_REWARDS.pollVoted,
+    }).catch((err) => {
+      console.warn('Non-blocking poll vote VIBE points award warning:', formatSafePgError(err));
+    });
 
     return {
       ok: true,

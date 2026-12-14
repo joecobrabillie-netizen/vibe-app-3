@@ -14,7 +14,6 @@ import { useVibe } from '../../context/VibeContext';
 import {
   buildVibeRanks,
   getNextRankUnlockConditions,
-  getRankFromXP,
 } from '../../logic/vibeRules';
 import { SafeImage } from '../ui/SafeImage';
 import {
@@ -30,10 +29,10 @@ interface SidequestRanksPageProps {
 }
 
 export function SidequestRanksPage({ onBack }: SidequestRanksPageProps) {
-  const { currentUser, rankThresholds, t, localize } = useVibe();
+  const { currentUser, rankThresholds, centralizedProgression, t, localize } = useVibe();
 
   const ranks = buildVibeRanks(rankThresholds);
-  const rankStatus = getRankFromXP(currentUser.xp, rankThresholds);
+  const { rankStatus } = centralizedProgression;
   const conditions = getNextRankUnlockConditions(rankStatus);
   const currentColors = getTierColors(rankStatus.currentRank.tier);
   const nextColors = rankStatus.nextRank ? getTierColors(rankStatus.nextRank.tier) : null;
@@ -68,6 +67,9 @@ export function SidequestRanksPage({ onBack }: SidequestRanksPageProps) {
           <p className="text-sm text-slate-600 dark:text-slate-300 max-w-2xl">
             {t.sidequest.ranksPage.subtitle}
           </p>
+          <p className="text-xs font-semibold text-[#5129D6] dark:text-[#7DD3FC]">
+            {t.sidequest.ranksPage.xpOnlyNotice}
+          </p>
         </div>
 
         <div className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-2xl border-2 border-[#14141F] dark:border-white/20 bg-white dark:bg-[#1C1A32] shadow-[3px_3px_0_#14141F] dark:shadow-[3px_3px_0_rgba(0,0,0,0.55)]">
@@ -86,7 +88,7 @@ export function SidequestRanksPage({ onBack }: SidequestRanksPageProps) {
       {/* Hero Section: Current Rank + Next Rank Conditions */}
       <motion.div
         variants={STAGGER_ITEM}
-        className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch"
+        className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch"
       >
         {/* Left: Current Rank Card */}
         <section className="vibe-card rounded-2xl p-5 flex flex-col justify-between gap-4 border-2 border-[#14141F]">
@@ -297,7 +299,7 @@ export function SidequestRanksPage({ onBack }: SidequestRanksPageProps) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-4">
           {ranks.map((rank) => {
             const isCurrent = rank.index === rankStatus.currentRank.index;
             const isUnlocked = rankStatus.xp >= rank.minXp;

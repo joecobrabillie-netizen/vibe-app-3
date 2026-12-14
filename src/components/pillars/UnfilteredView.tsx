@@ -131,12 +131,12 @@ export function UnfilteredView() {
             {t.unfiltered.pollsSectionHeading}
           </h2>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <select
               aria-label={t.unfiltered.categoryFilterAriaLabel}
               value={pollCategoryFilter}
               onChange={(e) => setPollCategoryFilter(e.target.value)}
-              className="min-h-[44px] px-3 py-2 rounded-xl border-2 border-[#14141F] dark:border-white/20 bg-white dark:bg-[#1D1B2E] text-xs font-bold text-[#14141F] dark:text-slate-200 cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] px-3 py-2 rounded-xl border-2 border-[#14141F] dark:border-white/20 bg-white dark:bg-[#1D1B2E] text-base sm:text-xs font-bold text-[#14141F] dark:text-slate-200 cursor-pointer"
             >
               <option value="all">{t.unfiltered.allCategories}</option>
               {POLL_CATEGORIES.map((cat) => (
@@ -220,63 +220,66 @@ export function UnfilteredView() {
                   data-poll-closed={isClosed ? 'true' : 'false'}
                   className="vibe-card rounded-2xl p-5 space-y-4"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex flex-wrap items-center gap-1.5 font-bold">
-                      <span
-                        className={`inline-flex items-center gap-1.5 ${
-                          isClosed
-                            ? 'text-slate-700 dark:text-slate-200'
-                            : poll.isQuestionOfTheDay
-                              ? 'text-[#C81E4B] dark:text-[#FF7A96]'
-                              : 'text-[#5432D3] dark:text-[#57E6B1]'
-                        }`}
-                      >
-                        {isClosed && <Clock className="w-3.5 h-3.5" aria-hidden="true" />}
-                        <span>
-                          {isClosed
-                            ? t.unfiltered.closedBadge
-                            : poll.isQuestionOfTheDay
-                              ? t.unfiltered.qotdLabel
-                              : t.unfiltered.activePollTag}
+                  <div className="flex items-start sm:items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-x-3 gap-y-1 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 font-bold">
+                        <span
+                          className={`inline-flex items-center gap-1.5 ${
+                            isClosed
+                              ? 'text-slate-700 dark:text-slate-200'
+                              : poll.isQuestionOfTheDay
+                                ? 'text-[#C81E4B] dark:text-[#FF7A96]'
+                                : 'text-[#5432D3] dark:text-[#57E6B1]'
+                          }`}
+                        >
+                          {isClosed && <Clock className="w-3.5 h-3.5" aria-hidden="true" />}
+                          <span>
+                            {isClosed
+                              ? t.unfiltered.closedBadge
+                              : poll.isQuestionOfTheDay
+                                ? t.unfiltered.qotdLabel
+                                : t.unfiltered.activePollTag}
+                          </span>
                         </span>
-                      </span>
-                      {categoryLabel && (
-                        <>
-                          <span aria-hidden="true" className="text-slate-400">
-                            ·
-                          </span>
-                          <span className="text-[#14141F] dark:text-slate-200">
-                            {categoryLabel}
-                          </span>
-                        </>
-                      )}
+                        {categoryLabel && (
+                          <>
+                            <span aria-hidden="true" className="text-slate-400">
+                              ·
+                            </span>
+                            <span className="text-[#14141F] dark:text-slate-200">
+                              {categoryLabel}
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                        <span className="inline-flex items-center gap-1 font-mono font-semibold tabular-nums">
+                          <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{formatParticipantCountLabel(results.totalParticipants, locale)}</span>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{closesText}</span>
+                      </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-300">
-                      <span className="inline-flex items-center gap-1 font-mono font-semibold tabular-nums">
-                        <Users className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{formatParticipantCountLabel(results.totalParticipants, locale)}</span>
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{closesText}</span>
-                      {poll.creatorId && poll.creatorId !== currentUser.id && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setReportTarget({
-                              targetId: poll.id,
-                              targetType: 'poll',
-                              targetAuthorId: poll.creatorId!,
-                              targetExcerpt: localize(poll.question),
-                            })
-                          }
-                          aria-label={`${t.unfiltered.report}: ${localize(poll.question)}`}
-                          className="min-h-[36px] min-w-[36px] rounded-lg inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-[#C81E4B] dark:hover:text-[#FF7A96] hover:bg-[#FF6688]/10 transition-colors cursor-pointer"
-                        >
-                          <Flag className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
+                    {poll.creatorId && poll.creatorId !== currentUser.id && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReportTarget({
+                            targetId: poll.id,
+                            targetType: 'poll',
+                            targetAuthorId: poll.creatorId!,
+                            targetExcerpt: localize(poll.question),
+                          })
+                        }
+                        aria-label={`${t.unfiltered.report}: ${localize(poll.question)}`}
+                        className="min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px] -mr-2 -mt-2 sm:m-0 rounded-lg inline-flex items-center justify-center shrink-0 text-slate-500 dark:text-slate-400 hover:text-[#C81E4B] dark:hover:text-[#FF7A96] hover:bg-[#FF6688]/10 transition-colors cursor-pointer touch-manipulation"
+                      >
+                        <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
 
                   {creatorName && (
@@ -358,8 +361,8 @@ export function UnfilteredView() {
                             />
                           )}
 
-                          <div className="relative z-10 flex items-center justify-between gap-3">
-                            <span className="text-sm font-semibold inline-flex items-center gap-2.5 text-[#14141F] dark:text-white min-w-0">
+                          <div className="relative z-10 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-3 gap-y-1.5">
+                            <span className="text-sm font-semibold inline-flex items-center gap-2.5 text-[#14141F] dark:text-white min-w-0 flex-1">
                               <span
                                 aria-hidden="true"
                                 className={`w-5 h-5 rounded-md border-2 inline-flex items-center justify-center shrink-0 ${
@@ -375,7 +378,7 @@ export function UnfilteredView() {
                               </span>
                             </span>
 
-                            <div className="flex items-center gap-2 shrink-0">
+                            <div className="flex items-center gap-2 shrink-0 ml-auto">
                               {isSelected && (
                                 <span className="px-2 py-0.5 rounded-md border border-[#14141F] bg-[#57E6B1] text-[#14141F] text-[11px] font-bold whitespace-nowrap">
                                   {t.unfiltered.yourVoteTag}

@@ -45,6 +45,27 @@ export const xpEvents = pgTable(
   ]
 );
 
+export const vibePointEvents = pgTable(
+  'vibe_point_events',
+  {
+    id: serial('id').primaryKey(),
+    uid: text('uid').notNull(),
+    actionType: text('action_type').notNull(),
+    sourceId: text('source_id').notNull(),
+    labelFr: text('label_fr').notNull(),
+    labelEn: text('label_en').notNull(),
+    pointsAmount: integer('points_amount').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('vibe_point_events_uid_action_source_idx').on(
+      table.uid,
+      table.actionType,
+      table.sourceId
+    ),
+  ]
+);
+
 export const completedQuests = pgTable(
   'completed_quests',
   {
@@ -581,9 +602,100 @@ export const discoverSearchHistory = pgTable('discover_search_history', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+export interface DbDmAttachmentPayload {
+  kind: 'audio' | 'image' | 'video' | 'document' | 'post';
+  url?: string;
+  durationSec?: number;
+  waveform?: number[];
+  mimeType?: string;
+  attachmentId?: string;
+  name?: string;
+  sizeBytes?: number;
+  extension?: string;
+  postId?: string;
+  authorId?: string;
+  authorName?: string;
+  authorUsername?: string;
+  communityName?: string;
+  excerpt?: string;
+  imageUrl?: string;
+  createdAt?: string;
+}
+
+export interface DbDmReplyPreviewPayload {
+  messageId: string;
+  senderId: string;
+  senderName: string;
+  excerpt: string;
+  attachmentKind?: 'audio' | 'image' | 'video' | 'document' | 'post';
+}
+
+export interface DbDmForwardMetaPayload {
+  originalMessageId: string;
+  originalSenderName: string;
+}
+
+export const dmMessages = pgTable('dm_messages', {
+  id: text('id').primaryKey(),
+  threadId: text('thread_id').notNull(),
+  senderUid: text('sender_uid').notNull(),
+  recipientUid: text('recipient_uid').notNull(),
+  senderId: text('sender_id').notNull(),
+  recipientId: text('recipient_id').notNull(),
+  body: text('body').notNull().default(''),
+  attachmentJson: jsonb('attachment_json').$type<DbDmAttachmentPayload | null>(),
+  replyPreviewJson: jsonb('reply_preview_json').$type<DbDmReplyPreviewPayload | null>(),
+  forwardedFromJson: jsonb('forwarded_from_json').$type<DbDmForwardMetaPayload | null>(),
+  reactionsJson: jsonb('reactions_json').$type<Record<string, string[]>>().notNull().default({}),
+  deliveredAt: timestamp('delivered_at'),
+  read: boolean('read').notNull().default(false),
+  readAt: timestamp('read_at'),
+  editedAt: timestamp('edited_at'),
+  pinnedInThread: boolean('pinned_in_thread').notNull().default(false),
+  pinnedBy: text('pinned_by'),
+  status: text('status').notNull().default('active'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const dmThreadPrefs = pgTable(
+  'dm_thread_prefs',
+  {
+    id: serial('id').primaryKey(),
+    uid: text('uid').notNull(),
+    partnerId: text('partner_id').notNull(),
+    pinned: boolean('pinned').notNull().default(false),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('dm_thread_prefs_uid_partner_idx').on(table.uid, table.partnerId),
+  ]
+);
+
+export const dmPresence = pgTable('dm_presence', {
+  uid: text('uid').primaryKey(),
+  profileId: text('profile_id').notNull(),
+  showLastActive: boolean('show_last_active').notNull().default(true),
+  lastActiveAt: timestamp('last_active_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const dmAttachments = pgTable('dm_attachments', {
+  id: text('id').primaryKey(),
+  uploaderUid: text('uploader_uid').notNull(),
+  threadId: text('thread_id').notNull(),
+  kind: text('kind').notNull(),
+  mimeType: text('mime_type').notNull(),
+  fileName: text('file_name').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  dataBase64: text('data_base64').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 export type UserProfileRow = typeof userProfiles.$inferSelect;
 export type NewUserProfileRow = typeof userProfiles.$inferInsert;
 export type XpEventRow = typeof xpEvents.$inferSelect;
+export type VibePointEventRow = typeof vibePointEvents.$inferSelect;
 export type CompletedQuestRow = typeof completedQuests.$inferSelect;
 export type UserBadgeRow = typeof userBadges.$inferSelect;
 export type UserSafetySettingsRow = typeof userSafetySettings.$inferSelect;
@@ -615,5 +727,8 @@ export type DiscoverEventRsvpRow = typeof discoverEventRsvps.$inferSelect;
 export type DiscoverEventReminderRow = typeof discoverEventReminders.$inferSelect;
 export type DiscoverCommunityPostRow = typeof discoverCommunityPosts.$inferSelect;
 export type DiscoverSearchHistoryRow = typeof discoverSearchHistory.$inferSelect;
-
+export type DmMessageRow = typeof dmMessages.$inferSelect;
+export type DmThreadPrefRow = typeof dmThreadPrefs.$inferSelect;
+export type DmPresenceRow = typeof dmPresence.$inferSelect;
+export type DmAttachmentRow = typeof dmAttachments.$inferSelect;
 

@@ -305,7 +305,7 @@ export function CollectiveTeamPanel({
       </section>
 
       {/* Two-Column Team Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
         {/* Left: Team Roster, Community Invites, Verified Contributions Log */}
         <div className="space-y-4">
           {/* Team Roster */}
@@ -397,7 +397,7 @@ export function CollectiveTeamPanel({
                       aria-label={t.sidequest.collective.inviteSectionTitle}
                       value={effectiveInviteSelection}
                       onChange={(e) => setSelectedInviteUid(e.target.value)}
-                      className="flex-1 min-w-[160px] min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#FAF7F2] dark:bg-[#151328] text-xs sm:text-sm font-medium"
+                      className="flex-1 min-w-[160px] min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#FAF7F2] dark:bg-[#151328] text-base sm:text-sm font-medium"
                     >
                       {inviteCandidates.map((cand) => (
                         <option key={cand.uid} value={cand.profileId}>
@@ -534,7 +534,7 @@ export function CollectiveTeamPanel({
                         id="contrib-proof-type"
                         value={proofType}
                         onChange={(e) => setProofType(e.target.value as CollectiveProofType)}
-                        className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#FAF7F2] dark:bg-[#151328] text-xs sm:text-sm font-medium"
+                        className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#FAF7F2] dark:bg-[#151328] text-base sm:text-sm font-medium"
                       >
                         <option value="milestone_log">
                           {t.sidequest.collective.proofTypes.milestone_log}
@@ -556,7 +556,7 @@ export function CollectiveTeamPanel({
                         id="contrib-steps-delta"
                         value={stepsDelta}
                         onChange={(e) => setStepsDelta(Number(e.target.value))}
-                        className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#FAF7F2] dark:bg-[#151328] text-xs sm:text-sm font-mono font-bold"
+                        className="w-full min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#FAF7F2] dark:bg-[#151328] text-base sm:text-sm font-mono font-bold"
                       >
                         <option value={1}>+1</option>
                         <option value={2}>+2</option>
@@ -577,7 +577,7 @@ export function CollectiveTeamPanel({
                         if (contribError) setContribError(null);
                       }}
                       placeholder={t.sidequest.collective.proofSummaryPlaceholder}
-                      className="w-full p-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#FAF7F2] dark:bg-[#151328] text-xs sm:text-sm"
+                      className="w-full p-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#FAF7F2] dark:bg-[#151328] text-base sm:text-sm"
                     />
                   </div>
 
@@ -702,7 +702,7 @@ export function CollectiveTeamPanel({
                       if (messageError) setMessageError(null);
                     }}
                     placeholder={t.sidequest.collective.discussionPlaceholder}
-                    className="flex-1 min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#FAF7F2] dark:bg-[#151328] text-xs sm:text-sm"
+                    className="flex-1 min-w-0 min-h-[44px] px-3 rounded-xl border-2 border-[#14141F]/15 dark:border-white/20 bg-[#FAF7F2] dark:bg-[#151328] text-base sm:text-sm"
                   />
                   <button
                     type="submit"

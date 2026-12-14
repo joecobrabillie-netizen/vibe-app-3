@@ -1,25 +1,28 @@
 import { auth } from '../firebase';
 import type {
-  CompletedQuestEntry,
+  CentralizedProgressionSnapshot,
   RealXpEventPayload,
   UnlockedBadgeRecord,
-  XpHistoryEntry,
 } from '../logic/progression';
+import { DEFAULT_RANK_THRESHOLDS } from '../logic/vibeRules';
 
 const DEMO_PROFILE_IDS = new Set(['user_maya', 'user_leo', 'user_sora']);
 
-export interface ProgressionSnapshotResponse {
-  xpHistory: XpHistoryEntry[];
-  completedQuests: CompletedQuestEntry[];
-  unlockedBadges: UnlockedBadgeRecord[];
-  totalRecordedXp: number;
-}
+export type ProgressionSnapshotResponse = CentralizedProgressionSnapshot;
 
 const EMPTY_PROGRESSION: ProgressionSnapshotResponse = {
-  xpHistory: [],
-  completedQuests: [],
-  unlockedBadges: [],
+  totalXp: 0,
   totalRecordedXp: 0,
+  vibePoints: 0,
+  xpHistory: [],
+  vibePointsHistory: [],
+  completedQuests: [],
+  completedQuestsCount: 0,
+  postsCount: 0,
+  joinedCommunitiesCount: 0,
+  unlockedBadges: [],
+  rankThresholds: { ...DEFAULT_RANK_THRESHOLDS },
+  peerXpByProfileId: {},
 };
 
 async function getAuthHeaders(isAuthed: boolean): Promise<Record<string, string> | null> {
@@ -43,21 +46,46 @@ function getEndpointBase(profileId: string, isAuthed: boolean): string | null {
 
 export async function fetchProgressionFromDb(
   profileId: string,
-  isAuthed: boolean
-): Promise<ProgressionSnapshotResponse> {
+  isAuthed: boolean,
+  postsCount?: number
+): Promise<ProgressionSnapshotResponse | null> {
   const base = getEndpointBase(profileId, isAuthed);
-  if (!base) return EMPTY_PROGRESSION;
+  if (!base) return null;
 
   try {
     const headers = await getAuthHeaders(isAuthed);
-    if (!headers) return EMPTY_PROGRESSION;
+    if (!headers) return null;
 
-    const res = await fetch(base, { method: 'GET', headers });
-    if (!res.ok) return EMPTY_PROGRESSION;
+    const query =
+      typeof postsCount === 'number' && Number.isFinite(postsCount) && postsCount >= 0
+        ? `?postsCount=${Math.floor(postsCount)}`
+        : '';
+    const res = await fetch(`${base}${query}`, { method: 'GET', headers });
+    if (!res.ok) return null;
     const data = (await res.json()) as { progression?: ProgressionSnapshotResponse };
     return data.progression ?? EMPTY_PROGRESSION;
   } catch {
-    return EMPTY_PROGRESSION;
+    return null;
+  }
+}
+
+export async function awardStarterBonusToDb(
+  isAuthed: boolean
+): Promise<ProgressionSnapshotResponse | null> {
+  if (!isAuthed) return null;
+  try {
+    const headers = await getAuthHeaders(true);
+    if (!headers) return null;
+    const res = await fetch('/api/progression/me/starter', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { progression?: ProgressionSnapshotResponse };
+    return data.progression ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -89,7 +117,8 @@ export async function recordXpEventInDb(
 export async function syncUnlockedBadgesToDb(
   profileId: string,
   badgeIds: string[],
-  isAuthed: boolean
+  isAuthed: boolean,
+  postsCount?: number
 ): Promise<UnlockedBadgeRecord[] | null> {
   const base = getEndpointBase(profileId, isAuthed);
   if (!base || badgeIds.length === 0) return null;
@@ -101,7 +130,12 @@ export async function syncUnlockedBadgesToDb(
     const res = await fetch(`${base}/badges`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ badgeIds }),
+      body: JSON.stringify({
+        badgeIds,
+        ...(typeof postsCount === 'number' && Number.isFinite(postsCount)
+          ? { postsCount: Math.floor(postsCount) }
+          : {}),
+      }),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as { unlockedBadges?: UnlockedBadgeRecord[] };

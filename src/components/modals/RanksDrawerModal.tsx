@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Check, ChevronRight, Lock, X } from 'lucide-react';
 import { useVibe } from '../../context/VibeContext';
 import { useDialogAccessibility } from '../../hooks/useDialogAccessibility';
-import { buildVibeRanks, getRankFromXP } from '../../logic/vibeRules';
+import { buildVibeRanks } from '../../logic/vibeRules';
 import { EASE_SMOOTH, SPRING_SHEET, SPRING_SNAPPY } from '../ui/MotionPrimitives';
 import { getTierColors, RankTierInsignia, VIB_CREST_IMAGE, VibeurBadge } from '../ui/VibeurBadge';
 
@@ -19,7 +19,7 @@ export function RanksDrawerModal({
   onClose,
   onOpenFullPage,
 }: RanksDrawerModalProps) {
-  const { currentUser, rankThresholds, t, localize } = useVibe();
+  const { rankThresholds, centralizedProgression, t, localize } = useVibe();
   const drawerRef = useRef<HTMLDivElement>(null);
 
   useDialogAccessibility({
@@ -29,7 +29,7 @@ export function RanksDrawerModal({
   });
 
   const ranks = buildVibeRanks(rankThresholds);
-  const rankStatus = getRankFromXP(currentUser.xp, rankThresholds);
+  const { rankStatus } = centralizedProgression;
 
   const drawerContent = (
     <AnimatePresence>

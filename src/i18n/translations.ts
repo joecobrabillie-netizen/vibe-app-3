@@ -44,7 +44,10 @@ export interface TranslationDictionary {
     activeMembersTitle: string;
     messageMember: string;
     streakLabel: string;
-    demoAddXp: string;
+    sidePanelLabel: string;
+    sidePanelOpen: string;
+    sidePanelClose: string;
+    sidePanelShort: string;
     roles: {
       member: string;
       moderator: string;
@@ -114,6 +117,10 @@ export interface TranslationDictionary {
     liveTimer: string;
     claim: string;
     vibePointsLabel: string;
+    badgesSubtitle: string;
+    xpVsVibeHint: string;
+    xpRankRuleTag: string;
+    vibeEngagementTag: string;
     allQuestsDoneTitle: string;
     allQuestsDoneCta: string;
     dismissActiveQuest: string;
@@ -164,6 +171,7 @@ export interface TranslationDictionary {
       orPostsEquivalent: string;
       totalXpLabel: string;
       progressToNextLabel: string;
+      xpOnlyNotice: string;
     };
     collective: {
       badge: string;
@@ -641,6 +649,7 @@ export interface TranslationDictionary {
     noBlockedUsers: string;
     unblockUser: string;
     statsXp: string;
+    statsVibePoints: string;
     statsQuests: string;
     statsCommunities: string;
     openAdminPanel: string;
@@ -689,6 +698,9 @@ export interface TranslationDictionary {
     xpNeededExact: string;
     rankTierPrefix: string;
     nextRankInPrefix: string;
+    xpVsVibeTitle: string;
+    xpRuleHeading: string;
+    vibePointsRuleHeading: string;
     badgesEarnedTitle: string;
     badgesToUnlockTitle: string;
     rarityFilterLabel: string;
@@ -702,13 +714,22 @@ export interface TranslationDictionary {
     allBadgesUnlocked: string;
     historySectionTitle: string;
     xpHistoryTab: string;
+    vibePointsHistoryTab: string;
     questsHistoryTab: string;
     noXpHistoryTitle: string;
     noXpHistoryDesc: string;
+    noVibePointsHistoryTitle: string;
+    noVibePointsHistoryDesc: string;
     noQuestsHistoryTitle: string;
     noQuestsHistoryDesc: string;
     actionQuestCompleted: string;
+    actionCollectiveQuest: string;
     actionPostPublished: string;
+    actionStarterBonus: string;
+    actionPollVoted: string;
+    actionDiscussionCreated: string;
+    actionDiscussionCommented: string;
+    actionEventRsvp: string;
     goToSidequestCta: string;
     goToVibeCta: string;
     navAriaLabel: string;
@@ -1204,7 +1225,10 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       activeMembersTitle: 'Membres actifs',
       messageMember: 'Écrire à',
       streakLabel: 'jours de suite',
-      demoAddXp: '+1000 XP (Démo)',
+      sidePanelLabel: 'Panneau latéral · Compte, Notifs & Thème',
+      sidePanelOpen: 'Ouvrir',
+      sidePanelClose: 'Masquer',
+      sidePanelShort: 'Panneau',
       roles: {
         member: 'Membre',
         moderator: 'Modérateur',
@@ -1265,7 +1289,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       nextLevelIn: 'Prochain niveau dans',
       streak: 'Série',
       days: 'jours',
-      badgesTitle: 'Badges de réussite',
+      badgesTitle: 'Badges & Distinctions',
       unlocked: 'Débloqué',
       locked: 'Verrouillé',
       emptyTitle: 'Aucune quête dans cette catégorie',
@@ -1274,6 +1298,10 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       liveTimer: 'Minuteur en direct',
       claim: 'RÉCLAMER',
       vibePointsLabel: 'Points VIBE',
+      badgesSubtitle: 'Progression synchronisée avec ton profil et tes actions réelles.',
+      xpVsVibeHint: 'Les rangs et classements utilisent uniquement les XP. Les Points VIBE reflètent ton engagement communautaire.',
+      xpRankRuleTag: 'Score de rang & classements',
+      vibeEngagementTag: 'Engagement communautaire',
       allQuestsDoneTitle: 'Toutes les quêtes actuelles sont accomplies !',
       allQuestsDoneCta: 'Créer une quête',
       dismissActiveQuest: 'Passer à la quête suivante',
@@ -1324,6 +1352,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         orPostsEquivalent: 'ou publications VIBE (+25 XP, max 100 XP/jour)',
         totalXpLabel: 'XP cumulés',
         progressToNextLabel: 'Progression du palier',
+        xpOnlyNotice: 'Les rangs et la certification VIBEUR dépendent uniquement de tes XP réels (distincts des Points VIBE).',
       },
       collective: {
         badge: 'Quête collective',
@@ -1810,6 +1839,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       noBlockedUsers: 'Aucun compte bloqué actuellement.',
       unblockUser: 'Débloquer',
       statsXp: 'XP total',
+      statsVibePoints: 'Points VIBE',
       statsQuests: 'Quêtes réussies',
       statsCommunities: 'Communautés',
       openAdminPanel: 'Ouvrir la console Admin',
@@ -1864,6 +1894,9 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       xpNeededExact: 'XP nécessaires pour atteindre le niveau',
       rankTierPrefix: 'Rang actuel',
       nextRankInPrefix: 'Prochain rang dans',
+      xpVsVibeTitle: 'XP vs Points VIBE',
+      xpRuleHeading: 'XP — Niveau, Rangs & Classements',
+      vibePointsRuleHeading: 'Points VIBE — Engagement communautaire',
       badgesEarnedTitle: 'Badges obtenus',
       badgesToUnlockTitle: 'Badges à débloquer',
       rarityFilterLabel: 'Filtrer par rareté',
@@ -1876,14 +1909,23 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       noBadgesEarned: 'Aucun badge obtenu dans cette catégorie pour le moment.',
       allBadgesUnlocked: 'Incroyable ! Tu as débloqué tous les badges de cette catégorie.',
       historySectionTitle: 'Historique de progression',
-      xpHistoryTab: 'Historique des XP',
+      xpHistoryTab: 'Historique XP',
+      vibePointsHistoryTab: 'Points VIBE',
       questsHistoryTab: 'Quêtes réussies',
       noXpHistoryTitle: 'Aucun gain d’XP enregistré pour l’instant',
       noXpHistoryDesc: 'Valide une quête SIDEQUEST ou publie sur VIBE pour enregistrer tes premiers XP réels.',
+      noVibePointsHistoryTitle: 'Aucun Point VIBE enregistré pour l’instant',
+      noVibePointsHistoryDesc: 'Vote sur UNFILTERED, participe aux débats, inscris-toi à un événement ou valide une quête pour gagner des Points VIBE.',
       noQuestsHistoryTitle: 'Aucune quête réussie enregistrée',
       noQuestsHistoryDesc: 'Termine une mission dans SIDEQUEST pour la voir apparaître ici.',
       actionQuestCompleted: 'Quête SIDEQUEST',
+      actionCollectiveQuest: 'Quête collective',
       actionPostPublished: 'Publication VIBE',
+      actionStarterBonus: 'Bonus d’accueil',
+      actionPollVoted: 'Vote UNFILTERED',
+      actionDiscussionCreated: 'Débat lancé',
+      actionDiscussionCommented: 'Réponse débat',
+      actionEventRsvp: 'Inscription événement',
       goToSidequestCta: 'Voir SIDEQUEST',
       goToVibeCta: 'Publier sur VIBE',
       navAriaLabel: 'Sections du profil',
@@ -2401,7 +2443,10 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       activeMembersTitle: 'Active Members',
       messageMember: 'Message',
       streakLabel: 'day streak',
-      demoAddXp: '+1000 XP (Demo)',
+      sidePanelLabel: 'Side panel · Account, Alerts & Theme',
+      sidePanelOpen: 'Open',
+      sidePanelClose: 'Hide',
+      sidePanelShort: 'Panel',
       roles: {
         member: 'Member',
         moderator: 'Moderator',
@@ -2462,7 +2507,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       nextLevelIn: 'Next level in',
       streak: 'Streak',
       days: 'days',
-      badgesTitle: 'Achievement Badges',
+      badgesTitle: 'Badges & Distinctions',
       unlocked: 'Unlocked',
       locked: 'Locked',
       emptyTitle: 'No quests in this category',
@@ -2471,6 +2516,10 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       liveTimer: 'Live quest timer',
       claim: 'CLAIM',
       vibePointsLabel: 'VIBE Points',
+      badgesSubtitle: 'Synchronized with your profile and verified actions.',
+      xpVsVibeHint: 'Ranks & leaderboards use XP only. VIBE Points measure community engagement.',
+      xpRankRuleTag: 'Rank & leaderboard score',
+      vibeEngagementTag: 'Community engagement',
       allQuestsDoneTitle: 'All current quests completed!',
       allQuestsDoneCta: 'New quest',
       dismissActiveQuest: 'Switch active quest',
@@ -2521,6 +2570,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
         orPostsEquivalent: 'or VIBE posts (+25 XP, max 100 XP/day)',
         totalXpLabel: 'Total XP',
         progressToNextLabel: 'Tier progress',
+        xpOnlyNotice: 'Ranks and VIBEUR certification depend strictly on real XP (separate from VIBE Points).',
       },
       collective: {
         badge: 'Collective quest',
@@ -3007,6 +3057,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       noBlockedUsers: 'No blocked accounts right now.',
       unblockUser: 'Unblock',
       statsXp: 'Total XP',
+      statsVibePoints: 'VIBE Points',
       statsQuests: 'Quests done',
       statsCommunities: 'Communities',
       openAdminPanel: 'Open Admin Console',
@@ -3061,6 +3112,9 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       xpNeededExact: 'XP needed to reach level',
       rankTierPrefix: 'Current rank',
       nextRankInPrefix: 'Next rank in',
+      xpVsVibeTitle: 'XP vs VIBE Points',
+      xpRuleHeading: 'XP — Level, Ranks & Leaderboards',
+      vibePointsRuleHeading: 'VIBE Points — Community Engagement',
       badgesEarnedTitle: 'Earned Badges',
       badgesToUnlockTitle: 'Badges to Unlock',
       rarityFilterLabel: 'Filter by rarity',
@@ -3074,13 +3128,22 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       allBadgesUnlocked: 'Amazing! You unlocked every badge in this category.',
       historySectionTitle: 'Progression History',
       xpHistoryTab: 'XP History',
+      vibePointsHistoryTab: 'VIBE Points',
       questsHistoryTab: 'Completed Quests',
       noXpHistoryTitle: 'No XP gains recorded yet',
       noXpHistoryDesc: 'Complete a SIDEQUEST or publish a post on VIBE to record your first real XP.',
+      noVibePointsHistoryTitle: 'No VIBE Points recorded yet',
+      noVibePointsHistoryDesc: 'Vote on UNFILTERED polls, join debates, RSVP to events, or finish quests to earn VIBE Points.',
       noQuestsHistoryTitle: 'No completed quests recorded yet',
       noQuestsHistoryDesc: 'Complete a mission in SIDEQUEST to see it logged here.',
       actionQuestCompleted: 'SIDEQUEST Mission',
+      actionCollectiveQuest: 'Collective Quest',
       actionPostPublished: 'VIBE Post',
+      actionStarterBonus: 'Starter Bonus',
+      actionPollVoted: 'UNFILTERED Poll',
+      actionDiscussionCreated: 'Debate Started',
+      actionDiscussionCommented: 'Debate Reply',
+      actionEventRsvp: 'Event RSVP',
       goToSidequestCta: 'Explore SIDEQUEST',
       goToVibeCta: 'Post on VIBE',
       navAriaLabel: 'Profile sections',

@@ -2,7 +2,6 @@ import { motion } from 'motion/react';
 import { MessageSquare, Plus } from 'lucide-react';
 import { useVibe } from '../../context/VibeContext';
 import { useCanHover } from '../../hooks/useCanHover';
-import { getRankFromXP } from '../../logic/vibeRules';
 import { SPRING_ORGANIC } from '../ui/MotionPrimitives';
 import { SafeImage } from '../ui/SafeImage';
 import { VibeurBadge } from '../ui/VibeurBadge';
@@ -21,11 +20,11 @@ export function TopNav() {
     t,
     localize,
     unreadDmCount,
-    rankThresholds,
+    centralizedProgression,
   } = useVibe();
 
   const canHover = useCanHover();
-  const rankStatus = getRankFromXP(currentUser.xp, rankThresholds);
+  const { rankStatus, xp: progressionXp } = centralizedProgression;
   const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
 
   const handleOpenCreate = () => {
@@ -107,7 +106,7 @@ export function TopNav() {
             }
             aria-expanded={contextDrawerOpen}
             aria-haspopup="dialog"
-            className="relative flex lg:hidden min-h-[44px] min-w-[44px] items-center justify-center gap-2 text-left rounded-xl p-1 sm:px-1.5 sm:py-1 hover:bg-black/5 dark:hover:bg-white/5 transition-[color,background-color,border-color,transform] duration-100 cursor-pointer shrink-0 touch-manipulation active:scale-95"
+            className="relative flex lg:hidden min-h-[44px] min-w-[44px] items-center justify-center gap-2 text-left rounded-xl p-1 sm:px-2 sm:py-1 border-2 border-[#14141F]/15 dark:border-white/15 bg-white/80 dark:bg-[#1C1A32] hover:border-[#14141F] transition-[color,background-color,border-color,transform] duration-100 cursor-pointer shrink-0 touch-manipulation active:scale-95"
           >
             <span className="relative shrink-0">
               <SafeImage
@@ -132,7 +131,7 @@ export function TopNav() {
                 />
               </p>
               <p className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                {localize(rankStatus.currentRank.label)} ({currentUser.xp.toLocaleString()} XP)
+                {localize(rankStatus.currentRank.label)} ({progressionXp.toLocaleString()} XP)
               </p>
             </div>
           </button>
@@ -160,7 +159,7 @@ export function TopNav() {
                 />
               </p>
               <p className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                {localize(rankStatus.currentRank.label)} ({currentUser.xp.toLocaleString()} XP)
+                {localize(rankStatus.currentRank.label)} ({progressionXp.toLocaleString()} XP)
               </p>
             </div>
           </button>

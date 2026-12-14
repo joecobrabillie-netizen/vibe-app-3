@@ -18,7 +18,9 @@ import {
   xpEvents,
 } from './schema.ts';
 import { ensureSeededLeaderboardData } from './leaderboard.ts';
+import { awardVibePointsIdempotent } from './progression.ts';
 import { withDbRetry } from '../logic/dbResilience.ts';
+import { VIBE_POINT_REWARDS } from '../logic/progression.ts';
 import {
   buildRecommendationSections,
   DISCOVER_PAGE_SIZE,
@@ -1965,6 +1967,19 @@ export async function toggleCommunityEventRsvpInDb(params: {
       userAttending = true;
     }
   });
+
+  if (userAttending) {
+    await awardVibePointsIdempotent({
+      uid: params.uid,
+      actionType: 'event_rsvp',
+      sourceId: params.eventId,
+      labelFr: evt.titleFr,
+      labelEn: evt.titleEn,
+      pointsAmount: VIBE_POINT_REWARDS.eventRsvp,
+    }).catch((err) => {
+      console.warn('Non-blocking event RSVP VIBE points warning:', err);
+    });
+  }
 
   const countRows = await withDbRetry(() =>
     db

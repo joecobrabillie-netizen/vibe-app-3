@@ -18,7 +18,10 @@ import type { PollsSnapshotResponse } from '../logic/unfilteredPolls';
 import type { ServerNotificationPayload } from '../logic/unfilteredDiscussions';
 import type { SidequestsSnapshotResponse } from '../logic/sidequests';
 import {
+  DirectMessage,
   DirectMessageAttachment,
+  DirectMessageForwardMeta,
+  DirectMessageReplyPreview,
   DiscussionCategory,
   PostAttachments,
   Profile,
@@ -110,10 +113,6 @@ export function useVibeStore() {
         window.localStorage.removeItem(legacyKey);
       }
     }
-  }, []);
-
-  const grantDemoXp = useCallback((amount: number) => {
-    dispatch({ type: 'GRANT_DEMO_XP', amount });
   }, []);
 
   // --- SIDEQUEST ACTIONS ---
@@ -306,12 +305,18 @@ export function useVibeStore() {
   );
 
   const hydrateProgressionState = useCallback(
-    (profileId: string, completedQuestIds: string[], totalRecordedXp: number) => {
+    (
+      profileId: string,
+      completedQuestIds: string[],
+      totalXp: number,
+      peerXpByProfileId?: Record<string, number>
+    ) => {
       dispatch({
         type: 'HYDRATE_PROGRESSION_STATE',
         profileId,
         completedQuestIds,
-        totalRecordedXp,
+        totalXp,
+        peerXpByProfileId,
       });
     },
     []
@@ -397,7 +402,11 @@ export function useVibeStore() {
       recipientId: string,
       body: string,
       id?: string,
-      attachment?: DirectMessageAttachment
+      attachment?: DirectMessageAttachment,
+      options?: {
+        replyTo?: DirectMessageReplyPreview;
+        forwardedFrom?: DirectMessageForwardMeta;
+      }
     ): { ok: boolean; errorKey?: 'unsafeContactInfo' | 'dmNotAllowed' | 'requiredText' } => {
       const trimmed = body.trim().slice(0, MAX_DM_BODY_LENGTH);
       if (!trimmed && !attachment) {
@@ -418,14 +427,48 @@ export function useVibeStore() {
       ) {
         return { ok: false, errorKey: 'dmNotAllowed' };
       }
-      dispatch({ type: 'SEND_DIRECT_MESSAGE', id, recipientId, body: trimmed, attachment });
+      dispatch({
+        type: 'SEND_DIRECT_MESSAGE',
+        id,
+        recipientId,
+        body: trimmed,
+        attachment,
+        replyTo: options?.replyTo,
+        forwardedFrom: options?.forwardedFrom,
+      });
       return { ok: true };
     },
     [state.profiles, currentUser]
   );
 
-  const markDmThreadRead = useCallback((partnerId: string) => {
-    dispatch({ type: 'MARK_DM_THREAD_READ', partnerId });
+  const editDirectMessage = useCallback(
+    (
+      messageId: string,
+      body: string
+    ): { ok: boolean; errorKey?: 'unsafeContactInfo' | 'requiredText' | 'notAllowed' } => {
+      const trimmed = body.trim().slice(0, MAX_DM_BODY_LENGTH);
+      if (!trimmed) {
+        return { ok: false, errorKey: 'requiredText' };
+      }
+      if (!sanitizeUserText(trimmed).safe) {
+        return { ok: false, errorKey: 'unsafeContactInfo' };
+      }
+      const target = state.directMessages.find((m) => m.id === messageId);
+      if (!target || target.senderId !== currentUser.id || target.status !== 'active') {
+        return { ok: false, errorKey: 'notAllowed' };
+      }
+      dispatch({ type: 'EDIT_DIRECT_MESSAGE', messageId, body: trimmed });
+      return { ok: true };
+    },
+    [state.directMessages, currentUser.id]
+  );
+
+  const markDmThreadRead = useCallback((partnerId: string, readAt?: string) => {
+    dispatch({ type: 'MARK_DM_THREAD_READ', partnerId, readAt });
+  }, []);
+
+  const markDmDelivered = useCallback((partnerId: string, deliveredAt?: string) => {
+    dispatch({ type: 'MARK_DM_DELIVERED', partnerId, deliveredAt });
   }, []);
 
   const deleteDirectMessage = useCallback((messageId: string) => {
@@ -436,6 +479,25 @@ export function useVibeStore() {
     dispatch({ type: 'TOGGLE_DM_REACTION', messageId, emoji });
   }, []);
 
+  const togglePinDirectMessage = useCallback((messageId: string) => {
+    dispatch({ type: 'TOGGLE_PIN_DM', messageId });
+  }, []);
+
+  const togglePinConversation = useCallback((partnerId: string) => {
+    dispatch({ type: 'TOGGLE_PIN_CONVERSATION', partnerId });
+  }, []);
+
+  const upsertServerDirectMessage = useCallback((message: DirectMessage) => {
+    dispatch({ type: 'UPSERT_SERVER_DM', message });
+  }, []);
+
+  const hydrateDirectMessages = useCallback(
+    (messages: DirectMessage[], pinnedPartnerIds?: string[]) => {
+      dispatch({ type: 'HYDRATE_DIRECT_MESSAGES', messages, pinnedPartnerIds });
+    },
+    []
+  );
+
   return {
     state,
     currentUser,
@@ -444,7 +506,6 @@ export function useVibeStore() {
     mergeCloudSnapshot,
     registerProfile,
     resetDemoData,
-    grantDemoXp,
     joinQuest,
     advanceQuestStep,
     completeQuest,
@@ -476,8 +537,14 @@ export function useVibeStore() {
     markNotificationsRead,
     hydrateDbNotifications,
     sendDirectMessage,
+    editDirectMessage,
     markDmThreadRead,
+    markDmDelivered,
     deleteDirectMessage,
     toggleDirectMessageReaction,
+    togglePinDirectMessage,
+    togglePinConversation,
+    upsertServerDirectMessage,
+    hydrateDirectMessages,
   };
 }

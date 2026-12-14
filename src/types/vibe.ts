@@ -238,12 +238,24 @@ export type DirectMessageAttachment =
       durationSec: number;
       waveform: number[];
       mimeType?: string;
+      attachmentId?: string;
     }
   | {
       kind: 'image';
       url: string;
       name: string;
       sizeBytes: number;
+      mimeType?: string;
+      attachmentId?: string;
+    }
+  | {
+      kind: 'video';
+      url: string;
+      name: string;
+      sizeBytes: number;
+      mimeType?: string;
+      durationSec?: number;
+      attachmentId?: string;
     }
   | {
       kind: 'document';
@@ -252,9 +264,34 @@ export type DirectMessageAttachment =
       extension: string;
       sizeBytes: number;
       mimeType?: string;
+      attachmentId?: string;
+    }
+  | {
+      kind: 'post';
+      postId: string;
+      authorId: string;
+      authorName: string;
+      authorUsername: string;
+      communityName: string;
+      excerpt: string;
+      imageUrl?: string;
+      createdAt?: string;
     };
 
 export type DirectMessageReactionMap = Record<string, string[]>;
+
+export interface DirectMessageReplyPreview {
+  messageId: string;
+  senderId: string;
+  senderName: string;
+  excerpt: string;
+  attachmentKind?: DirectMessageAttachment['kind'];
+}
+
+export interface DirectMessageForwardMeta {
+  originalMessageId: string;
+  originalSenderName: string;
+}
 
 export interface DirectMessage {
   id: string;
@@ -263,11 +300,27 @@ export interface DirectMessage {
   recipientId: string;
   body: string;
   attachment?: DirectMessageAttachment;
+  replyTo?: DirectMessageReplyPreview;
+  forwardedFrom?: DirectMessageForwardMeta;
   reactions?: DirectMessageReactionMap;
   createdAt: string;
+  deliveredAt?: string;
   read: boolean;
+  readAt?: string;
+  editedAt?: string;
+  pinnedInThread?: boolean;
+  pinnedBy?: string;
   status: 'active' | 'deleted';
 }
+
+export interface DmPresenceInfo {
+  profileId: string;
+  isOnline: boolean;
+  lastActiveAt: string | null;
+  showPresence: boolean;
+}
+
+export type DmConnectionStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting';
 
 export interface DailyXpCounter {
   date: string;
@@ -290,6 +343,7 @@ export interface VibeDemoState {
   moderationLogs: ModerationLog[];
   notifications: AppNotification[];
   directMessages: DirectMessage[];
+  pinnedConversations?: Record<string, string[]>;
   questProgress: Record<string, Record<string, QuestStatus>>;
   questStepProgress?: Record<string, Record<string, number>>;
   reactions: Record<string, Record<string, ReactionKind>>;

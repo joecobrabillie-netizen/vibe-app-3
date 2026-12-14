@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import {
   Award,
   CheckCircle2,
+  Coins,
   Compass,
   Crown,
   Flame,
@@ -21,8 +22,7 @@ import {
   BadgeIconKey,
   BadgeRarity,
   EvaluatedBadge,
-  evaluateProgressionBadges,
-  getProfileProgressionSummary,
+  VibePointActionType,
 } from '../../logic/progression';
 import { formatRelativeTime } from '../../logic/vibeRules';
 import { SPRING_SNAPPY } from '../ui/MotionPrimitives';
@@ -97,49 +97,74 @@ export interface ProfileProgressionSectionProps {
 
 export function ProfileProgressionSection({ section = 'all' }: ProfileProgressionSectionProps) {
   const {
-    currentUser,
-    completedQuestsCount,
-    userPostsCount,
-    xpHistory,
-    completedQuestsHistory,
-    unlockedBadgesMap,
+    centralizedProgression,
     locale,
     t,
     localize,
     setActivePillar,
-    rankThresholds,
     openSidequestRanksPage,
   } = useVibe();
 
   const [rarityFilter, setRarityFilter] = useState<RarityFilter>('all');
-  const [historyTab, setHistoryTab] = useState<'xp' | 'quests'>('xp');
+  const [historyTab, setHistoryTab] = useState<'xp' | 'vibe' | 'quests'>('xp');
 
-  const summary = useMemo(
-    () => getProfileProgressionSummary(currentUser.xp, rankThresholds),
-    [currentUser.xp, rankThresholds]
-  );
+  const {
+    xp: progressionXp,
+    vibePoints,
+    levelSummary: summary,
+    badges: badgeEval,
+    xpHistory,
+    vibePointsHistory,
+    completedQuests: completedQuestsHistory,
+    rules,
+  } = centralizedProgression;
 
-  const badgeEval = useMemo(
-    () =>
-      evaluateProgressionBadges(
-        {
-          xp: currentUser.xp,
-          completedQuestsCount,
-          postsCount: userPostsCount,
-          joinedCommunitiesCount: currentUser.joinedCommunityIds.length,
-          rankThresholds,
-        },
-        unlockedBadgesMap
-      ),
-    [
-      currentUser.xp,
-      completedQuestsCount,
-      userPostsCount,
-      currentUser.joinedCommunityIds.length,
-      rankThresholds,
-      unlockedBadgesMap,
-    ]
-  );
+  const getVibePointActionMeta = (
+    actionType: VibePointActionType
+  ): { label: string; pillClass: string } => {
+    switch (actionType) {
+      case 'quest_completed':
+        return {
+          label: t.profile.actionQuestCompleted,
+          pillClass: 'bg-[#FEF3C7] text-[#14141F] dark:bg-[#4A3815] dark:text-[#FDE68A]',
+        };
+      case 'collective_quest_completed':
+        return {
+          label: t.profile.actionCollectiveQuest,
+          pillClass: 'bg-[#DCFCE7] text-[#14141F] dark:bg-[#163F2E] dark:text-[#A7F3D0]',
+        };
+      case 'post_published':
+        return {
+          label: t.profile.actionPostPublished,
+          pillClass: 'bg-[#EDE9FE] text-[#14141F] dark:bg-[#2F2359] dark:text-[#DDD6FE]',
+        };
+      case 'poll_voted':
+        return {
+          label: t.profile.actionPollVoted,
+          pillClass: 'bg-[#E0F2FE] text-[#14141F] dark:bg-[#193552] dark:text-[#BAE6FD]',
+        };
+      case 'discussion_created':
+        return {
+          label: t.profile.actionDiscussionCreated,
+          pillClass: 'bg-[#FFE4E6] text-[#14141F] dark:bg-[#4C1D2E] dark:text-[#FECDD3]',
+        };
+      case 'discussion_commented':
+        return {
+          label: t.profile.actionDiscussionCommented,
+          pillClass: 'bg-[#FCE7F3] text-[#14141F] dark:bg-[#4A1B38] dark:text-[#FBCFE8]',
+        };
+      case 'event_rsvp':
+        return {
+          label: t.profile.actionEventRsvp,
+          pillClass: 'bg-[#CCFBF1] text-[#14141F] dark:bg-[#134E4A] dark:text-[#99F6E4]',
+        };
+      case 'starter_bonus':
+        return {
+          label: t.profile.actionStarterBonus,
+          pillClass: 'bg-[#FFF0A6] text-[#14141F] dark:bg-[#3A2D12] dark:text-[#FDE68A]',
+        };
+    }
+  };
 
   const filteredEarned = useMemo(
     () =>
@@ -291,7 +316,7 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
               type="button"
               data-testid="profile-open-ranks-page"
               onClick={openSidequestRanksPage}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-white dark:bg-[#1D1B2E] hover:bg-[#FAF6F0] dark:hover:bg-[#25223C] text-[#14141F] dark:text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer touch-manipulation active:scale-95 transition-transform duration-100 shadow-[2px_2px_0_#14141F] dark:shadow-none"
+              className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-white dark:bg-[#1D1B2E] hover:bg-[#FAF6F0] dark:hover:bg-[#25223C] text-[#14141F] dark:text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer touch-manipulation active:scale-95 transition-transform duration-100 shadow-[2px_2px_0_#14141F] dark:shadow-none"
             >
               <Trophy className="w-3.5 h-3.5 text-[#D97706] dark:text-[#FFD86B]" aria-hidden="true" />
               <span>{t.sidequest.openRanksPage}</span>
@@ -304,7 +329,7 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div className="flex items-baseline gap-2">
               <span className="font-display text-xl sm:text-2xl font-extrabold tabular-nums text-[#14141F] dark:text-white">
-                {currentUser.xp.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US')} XP
+                {progressionXp.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US')} XP
               </span>
               <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400">
                 / {summary.nextLevelXp.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US')} XP
@@ -353,6 +378,64 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
             )}
           </div>
         </div>
+
+        {/* Clear distinction: XP vs Points VIBE */}
+        <div
+          data-testid="profile-xp-vs-vibe"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3 pt-1"
+        >
+          <div className="rounded-2xl border-2 border-[#14141F] dark:border-white/20 bg-[#EDE9FE]/55 dark:bg-[#221D42] p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#5129D6] dark:text-[#DDD6FE]">
+                <Zap className="w-3.5 h-3.5 text-[#FF4D8D] shrink-0" aria-hidden="true" />
+                <span>{t.profile.xpRuleHeading}</span>
+              </span>
+              <span className="px-2 py-0.5 rounded-full border border-[#14141F] dark:border-white/25 bg-white dark:bg-[#17152B] font-mono text-[11px] font-extrabold tabular-nums">
+                {progressionXp.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US')} XP
+              </span>
+            </div>
+            <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+              {localize(rules.xp.purpose)}
+            </p>
+            <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+              {rules.xp.sources.map((src, idx) => (
+                <li key={idx} className="flex items-start gap-1.5">
+                  <span aria-hidden="true" className="text-[#6E44FF] dark:text-[#A78BFA] font-bold">•</span>
+                  <span>{localize(src)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="rounded-2xl border-2 border-[#14141F] dark:border-white/20 bg-[#FFF0A6]/45 dark:bg-[#2A2313] p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#92400E] dark:text-[#FDE68A]">
+                <Coins className="w-3.5 h-3.5 text-[#D97706] dark:text-[#FBBF24] shrink-0" aria-hidden="true" />
+                <span>{t.profile.vibePointsRuleHeading}</span>
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[#14141F] dark:border-white/25 bg-white dark:bg-[#17152B] font-mono text-[11px] font-extrabold tabular-nums">
+                <span>{vibePoints.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US')}</span>
+                <span
+                  aria-hidden="true"
+                  className="w-3.5 h-3.5 rounded-full bg-[#D4AF37] text-[#14141F] text-[9px] font-extrabold inline-flex items-center justify-center border border-[#14141F]"
+                >
+                  V
+                </span>
+              </span>
+            </div>
+            <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+              {localize(rules.vibePoints.purpose)}
+            </p>
+            <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+              {rules.vibePoints.sources.map((src, idx) => (
+                <li key={idx} className="flex items-start gap-1.5">
+                  <span aria-hidden="true" className="text-[#D97706] dark:text-[#FBBF24] font-bold">•</span>
+                  <span>{localize(src)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
       </section>
       )}
 
@@ -371,7 +454,7 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
           <div
             role="group"
             aria-label={t.profile.rarityFilterLabel}
-            className="flex items-center gap-1.5 overflow-x-auto flex-nowrap scrollbar-none max-w-full"
+            className="flex flex-wrap items-center gap-1.5 max-w-full"
           >
             {(
               [
@@ -390,7 +473,7 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
                   whileTap={{ scale: 0.95 }}
                   transition={SPRING_SNAPPY}
                   onClick={() => setRarityFilter(opt.id)}
-                  className={`min-h-[40px] px-3 rounded-xl border-2 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer touch-manipulation active:scale-95 transition-colors duration-100 ${
+                  className={`min-h-[44px] md:min-h-[38px] px-3 rounded-xl border-2 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer touch-manipulation active:scale-95 transition-colors duration-100 ${
                     active
                       ? 'border-[#14141F] bg-[#14141F] text-white dark:border-white/30 dark:bg-[#FFE4B8] dark:text-[#14141F]'
                       : 'border-[#14141F]/35 dark:border-white/20 bg-[#FAF6F0] dark:bg-[#17152B] text-slate-700 dark:text-slate-200'
@@ -410,7 +493,7 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
               {t.profile.noBadgesEarned}
             </p>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3">
               {filteredEarned.map((badge) => renderBadgeCard(badge, false))}
             </div>
           )}
@@ -433,7 +516,7 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
               {t.profile.allBadgesUnlocked}
             </p>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3">
               {filteredLocked.map((badge) => renderBadgeCard(badge, true))}
             </div>
           )}
@@ -453,14 +536,14 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
           <div
             role="tablist"
             aria-label={t.profile.historySectionTitle}
-            className="grid grid-cols-2 gap-1.5 p-1 rounded-xl border-2 border-[#14141F] dark:border-white/20 bg-[#FAF6F0] dark:bg-[#14141F] w-full sm:w-auto"
+            className="grid grid-cols-1 sm:grid-cols-3 gap-1 p-1 rounded-xl border-2 border-[#14141F] dark:border-white/20 bg-[#FAF6F0] dark:bg-[#14141F] w-full sm:w-auto"
           >
             <button
               type="button"
               role="tab"
               aria-selected={historyTab === 'xp'}
               onClick={() => setHistoryTab('xp')}
-              className={`min-h-[44px] px-3.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer touch-manipulation active:scale-95 transition-colors duration-100 ${
+              className={`min-h-[44px] px-3 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer touch-manipulation active:scale-95 transition-colors duration-100 ${
                 historyTab === 'xp'
                   ? 'bg-[#14141F] text-white dark:bg-[#FFE4B8] dark:text-[#14141F]'
                   : 'text-slate-700 dark:text-slate-300'
@@ -471,9 +554,22 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
             <button
               type="button"
               role="tab"
+              aria-selected={historyTab === 'vibe'}
+              onClick={() => setHistoryTab('vibe')}
+              className={`min-h-[44px] px-3 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer touch-manipulation active:scale-95 transition-colors duration-100 ${
+                historyTab === 'vibe'
+                  ? 'bg-[#14141F] text-white dark:bg-[#FFE4B8] dark:text-[#14141F]'
+                  : 'text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              {t.profile.vibePointsHistoryTab} ({vibePointsHistory.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={historyTab === 'quests'}
               onClick={() => setHistoryTab('quests')}
-              className={`min-h-[44px] px-3.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer touch-manipulation active:scale-95 transition-colors duration-100 ${
+              className={`min-h-[44px] px-3 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer touch-manipulation active:scale-95 transition-colors duration-100 ${
                 historyTab === 'quests'
                   ? 'bg-[#14141F] text-white dark:bg-[#FFE4B8] dark:text-[#14141F]'
                   : 'text-slate-700 dark:text-slate-300'
@@ -519,23 +615,28 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
               <ul className="space-y-2">
                 {xpHistory.map((entry) => {
                   const isQuest = entry.actionType === 'quest_completed';
+                  const isStarter = entry.actionType === 'starter_bonus';
                   return (
                     <li
                       key={entry.id}
-                      className="rounded-xl border-2 border-[#14141F]/18 dark:border-white/15 bg-[#FAF6F0] dark:bg-[#17152B] px-3.5 py-2.5 flex items-center justify-between gap-3"
+                      className="rounded-xl border-2 border-[#14141F]/18 dark:border-white/15 bg-[#FAF6F0] dark:bg-[#17152B] px-3.5 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-3"
                     >
-                      <div className="min-w-0 space-y-0.5">
+                      <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span
                             className={`px-2 py-0.5 rounded-md border border-[#14141F] dark:border-white/25 text-[10px] font-extrabold uppercase ${
                               isQuest
                                 ? 'bg-[#FEF3C7] text-[#14141F] dark:bg-[#4A3815] dark:text-[#FDE68A]'
-                                : 'bg-[#EDE9FE] text-[#14141F] dark:bg-[#2F2359] dark:text-[#DDD6FE]'
+                                : isStarter
+                                  ? 'bg-[#FFF0A6] text-[#14141F] dark:bg-[#3A2D12] dark:text-[#FDE68A]'
+                                  : 'bg-[#EDE9FE] text-[#14141F] dark:bg-[#2F2359] dark:text-[#DDD6FE]'
                             }`}
                           >
                             {isQuest
                               ? t.profile.actionQuestCompleted
-                              : t.profile.actionPostPublished}
+                              : isStarter
+                                ? t.profile.actionStarterBonus
+                                : t.profile.actionPostPublished}
                           </span>
                           <span className="text-[11px] text-slate-500 dark:text-slate-400">
                             {formatRelativeTime(entry.createdAt, locale)}
@@ -548,6 +649,51 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
 
                       <span className="shrink-0 px-2.5 py-1 rounded-lg border-2 border-[#14141F] dark:border-white/25 bg-[#DCFCE7] dark:bg-[#163F2E] text-[#14141F] dark:text-[#A7F3D0] font-mono text-xs font-extrabold tabular-nums">
                         +{entry.xpAmount} XP
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        ) : historyTab === 'vibe' ? (
+          <div data-testid="profile-vibe-points-history" className="space-y-2.5">
+            {vibePointsHistory.length === 0 ? (
+              <div className="rounded-xl border-2 border-dashed border-[#14141F]/30 dark:border-white/20 bg-[#FAF6F0] dark:bg-[#17152B] p-4 space-y-2">
+                <p className="text-sm font-bold text-[#14141F] dark:text-white">
+                  {t.profile.noVibePointsHistoryTitle}
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  {t.profile.noVibePointsHistoryDesc}
+                </p>
+              </div>
+            ) : (
+              <ul className="space-y-2">
+                {vibePointsHistory.map((entry) => {
+                  const meta = getVibePointActionMeta(entry.actionType);
+                  return (
+                    <li
+                      key={entry.id}
+                      className="rounded-xl border-2 border-[#14141F]/18 dark:border-white/15 bg-[#FAF6F0] dark:bg-[#17152B] px-3.5 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-3"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className={`px-2 py-0.5 rounded-md border border-[#14141F] dark:border-white/25 text-[10px] font-extrabold uppercase ${meta.pillClass}`}
+                          >
+                            {meta.label}
+                          </span>
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {formatRelativeTime(entry.createdAt, locale)}
+                          </span>
+                        </div>
+                        <p className="text-sm font-semibold text-[#14141F] dark:text-white truncate">
+                          {locale === 'fr' ? entry.labelFr : entry.labelEn}
+                        </p>
+                      </div>
+
+                      <span className="shrink-0 px-2.5 py-1 rounded-lg border-2 border-[#14141F] dark:border-white/25 bg-[#FFF0A6] dark:bg-[#3A2D12] text-[#14141F] dark:text-[#FDE68A] font-mono text-xs font-extrabold tabular-nums">
+                        +{entry.pointsAmount} VIBE
                       </span>
                     </li>
                   );
@@ -581,9 +727,9 @@ export function ProfileProgressionSection({ section = 'all' }: ProfileProgressio
                 {completedQuestsHistory.map((quest) => (
                   <li
                     key={quest.id}
-                    className="rounded-xl border-2 border-[#14141F]/18 dark:border-white/15 bg-[#FAF6F0] dark:bg-[#17152B] px-3.5 py-3 flex items-center justify-between gap-3"
+                    className="rounded-xl border-2 border-[#14141F]/18 dark:border-white/15 bg-[#FAF6F0] dark:bg-[#17152B] px-3.5 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-3"
                   >
-                    <div className="min-w-0 space-y-1">
+                    <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <CheckCircle2
                           className="w-4 h-4 text-[#0D7366] dark:text-[#57E6B1] shrink-0"

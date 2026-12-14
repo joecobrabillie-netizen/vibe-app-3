@@ -32,13 +32,17 @@ test('vibeReducer handles quest join, completion, and creation', () => {
   expect(completed.profiles.find((p) => p.id === 'user_maya')?.xp).toBe(baseXp + 25);
   expect(completed.notifications.length).toBe(DEMO_SEED_STATE.notifications.length + 1);
 
-  const demoBoosted = vibeReducer(completed, {
-    type: 'GRANT_DEMO_XP',
-    amount: 1000,
+  const hydrated = vibeReducer(completed, {
+    type: 'HYDRATE_PROGRESSION_STATE',
+    profileId: 'user_maya',
+    completedQuestIds: ['quest_weekly_1'],
+    totalXp: 530,
+    peerXpByProfileId: { user_maya: 530, user_leo: 240, user_sora: 1240 },
   });
-  expect(demoBoosted.profiles.find((p) => p.id === 'user_maya')?.xp).toBe(baseXp + 1025);
+  expect(hydrated.profiles.find((p) => p.id === 'user_maya')?.xp).toBe(530);
+  expect(hydrated.profiles.find((p) => p.id === 'user_leo')?.xp).toBe(240);
 
-  const created = vibeReducer(demoBoosted, {
+  const created = vibeReducer(hydrated, {
     type: 'CREATE_QUEST',
     input: {
       title: 'Lire 20 pages au soleil',

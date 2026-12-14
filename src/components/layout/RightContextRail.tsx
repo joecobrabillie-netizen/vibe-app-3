@@ -1,7 +1,7 @@
 import { motion } from 'motion/react';
-import { Bell, Globe, LogOut, MessageSquare, Moon, RotateCcw, Shield, Sun, Zap } from 'lucide-react';
+import { Bell, Globe, LogOut, MessageSquare, Moon, RotateCcw, Shield, Sun } from 'lucide-react';
 import { useVibe } from '../../context/VibeContext';
-import { formatRelativeTime, getAgeGroup, getRankFromXP } from '../../logic/vibeRules';
+import { formatRelativeTime, getAgeGroup } from '../../logic/vibeRules';
 import { SafeImage } from '../ui/SafeImage';
 import { SPRING_ORGANIC } from '../ui/MotionPrimitives';
 import { PWAInstallCard } from '../pwa/PWAInstallCard';
@@ -23,19 +23,19 @@ export function RightContextRail({ onNavigate }: { onNavigate?: () => void } = {
     setActivePillar,
     markNotificationsRead,
     resetDemoData,
-    grantDemoXp,
     signOutToWelcome,
     rankThresholds,
+    centralizedProgression,
   } = useVibe();
 
-  const rankStatus = getRankFromXP(currentUser.xp, rankThresholds);
+  const { rankStatus, xp: progressionXp, vibePoints } = centralizedProgression;
   const { ageGroup: currentAgeGroup } = getAgeGroup(currentUser.birthDate);
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   return (
-    <aside className="space-y-4">
+    <aside data-testid="right-context-rail" className="space-y-4 min-w-0 w-full">
       {/* Top Right Utility Controls Row (Theme + Language) */}
-      <div className="flex items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <button
           type="button"
           onClick={toggleTheme}
@@ -67,7 +67,7 @@ export function RightContextRail({ onNavigate }: { onNavigate?: () => void } = {
       </div>
 
       {/* Active Account & Demo Switcher Card */}
-      <section className="vibe-card rounded-2xl p-4 space-y-4">
+      <section className="vibe-card rounded-2xl p-4 space-y-4 min-w-0">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-display text-xs font-extrabold tracking-wide text-[#14141F] dark:text-slate-200">
             {isCloudConnected ? t.controls.cloudAccount : t.controls.demoAccount}
@@ -128,12 +128,12 @@ export function RightContextRail({ onNavigate }: { onNavigate?: () => void } = {
           </div>
         </motion.div>
 
-        {/* Official Rank Progress Bar + Quick +1000 XP Demo Button */}
-        <div className="space-y-2">
+        {/* Official Rank Progress Bar + Persisted Points VIBE Summary */}
+        <div className="space-y-2.5">
           <div className="flex items-center justify-between text-xs font-bold gap-2">
             <span className="truncate">{localize(rankStatus.currentRank.label)}</span>
             <span className="font-mono tabular-nums shrink-0">
-              {currentUser.xp.toLocaleString()} XP
+              {progressionXp.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US')} XP
             </span>
           </div>
           <div className="h-2.5 w-full rounded-full bg-[#FAF7F2] dark:bg-[#121024] border border-[#14141F] dark:border-white/20 overflow-hidden">
@@ -144,14 +144,20 @@ export function RightContextRail({ onNavigate }: { onNavigate?: () => void } = {
               transition={SPRING_ORGANIC}
             />
           </div>
-          <button
-            type="button"
-            onClick={() => grantDemoXp(1000)}
-            className="w-full min-h-[44px] lg:min-h-[34px] px-3 py-1 rounded-xl border-2 border-[#14141F] dark:border-white/25 bg-gradient-to-r from-[#FF3E8A]/15 via-[#FF6B5A]/15 to-[#FF962E]/20 hover:from-[#FF3E8A]/25 hover:to-[#FF962E]/30 text-[#14141F] dark:text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[2px_2px_0_#14141F] dark:shadow-[2px_2px_0_rgba(0,0,0,0.5)] transition-[color,background-color,border-color,transform] duration-100 cursor-pointer touch-manipulation active:scale-95"
-          >
-            <Zap className="w-3.5 h-3.5 text-[#FF4D8D]" aria-hidden="true" />
-            <span>{t.controls.demoAddXp}</span>
-          </button>
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[#14141F]/15 dark:border-white/15 bg-[#FAF7F2] dark:bg-[#16142A] px-3 py-1.5 text-xs">
+            <span className="font-semibold text-slate-600 dark:text-slate-300 truncate">
+              {t.sidequest.vibePointsLabel}
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-mono font-extrabold tabular-nums text-[#14141F] dark:text-white shrink-0">
+              <span>{vibePoints.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US')}</span>
+              <span
+                aria-hidden="true"
+                className="w-4 h-4 rounded-full bg-[#D4AF37] text-[#14141F] text-[10px] font-extrabold inline-flex items-center justify-center border border-[#14141F]"
+              >
+                V
+              </span>
+            </span>
+          </div>
         </div>
 
         {/* Demo Persona Switcher & Quick DM */}

@@ -55,6 +55,7 @@ export function DiscoverEventDetailView({
     t,
     showToast,
     refreshDbNotifications,
+    refreshProgression,
   } = useVibe();
 
   const isGuest = authStatus === 'guest';
@@ -127,6 +128,7 @@ export function DiscoverEventDetailView({
       if (res.ok) {
         await loadDetail();
         await refreshDbNotifications();
+        void refreshProgression();
         onEventUpdated?.();
       }
     } finally {
@@ -314,10 +316,12 @@ export function DiscoverEventDetailView({
               <button
                 type="button"
                 onClick={() => onOpenCommunity(community.id)}
-                className="text-xs font-bold text-[#6E44FF] dark:text-[#C5B3FF] hover:underline cursor-pointer"
+                className="min-h-[44px] md:min-h-0 inline-flex items-center text-left text-xs font-bold text-[#6E44FF] dark:text-[#C5B3FF] hover:underline cursor-pointer touch-manipulation"
               >
-                {t.discover.events.organizedByPrefix} {communityName}
-                {event.creatorName ? ` · ${event.creatorName}` : ''}
+                <span>
+                  {t.discover.events.organizedByPrefix} {communityName}
+                  {event.creatorName ? ` · ${event.creatorName}` : ''}
+                </span>
               </button>
               <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#14141F] dark:text-white">
                 {title}
@@ -347,7 +351,7 @@ export function DiscoverEventDetailView({
           </div>
 
           {/* Schedule, Timezone & Safety Metadata */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3 gap-3">
             <div className="rounded-xl border-2 border-[#14141F]/15 dark:border-white/15 bg-[#FAF7F2] dark:bg-[#17152B] p-3.5 space-y-1">
               <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-[#6E44FF]" aria-hidden="true" />
@@ -403,9 +407,9 @@ export function DiscoverEventDetailView({
       </section>
 
       {/* Reminders & Participants Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         {/* Reminders & Notifications Panel */}
-        <section className="lg:col-span-7 vibe-card rounded-2xl p-5 space-y-4">
+        <section className="xl:col-span-7 vibe-card rounded-2xl p-5 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
               <h2 className="font-display text-lg font-bold flex items-center gap-2 text-[#14141F] dark:text-white">
@@ -543,7 +547,7 @@ export function DiscoverEventDetailView({
         </section>
 
         {/* Participants & Organizing Community */}
-        <div className="lg:col-span-5 space-y-5">
+        <div className="xl:col-span-5 space-y-5">
           <section className="vibe-card rounded-2xl p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-base font-bold flex items-center gap-2 text-[#14141F] dark:text-white">

@@ -20,6 +20,7 @@ import {
   hasSharedCommunity,
   makeId,
   normalizeRankThresholds,
+  POST_XP_REWARD,
   type RankThresholdsMap,
   type RankTier,
 } from '../logic/vibeRules';
@@ -30,8 +31,10 @@ import {
   type ProfileValidationErrorKey,
 } from '../logic/profileCustomization';
 import {
-  evaluateProgressionBadges,
+  buildCentralizedProgressionView,
+  type CentralizedProgressionView,
   type CompletedQuestEntry,
+  type VibePointHistoryEntry,
   type XpHistoryEntry,
 } from '../logic/progression';
 import {
@@ -41,9 +44,11 @@ import {
 } from '../logic/safetyPolicy';
 import { fetchSavedProfileFromDb, saveProfileToDb } from '../services/profileApi';
 import {
+  awardStarterBonusToDb,
   fetchProgressionFromDb,
   recordXpEventInDb,
   syncUnlockedBadgesToDb,
+  type ProgressionSnapshotResponse,
 } from '../services/progressionApi';
 import {
   blockUserInDb,
@@ -202,9 +207,13 @@ export interface VibeContextValue {
   unreadDmCount: number;
   completedQuestsCount: number;
   userPostsCount: number;
+  vibePoints: number;
   xpHistory: XpHistoryEntry[];
+  vibePointsHistory: VibePointHistoryEntry[];
   completedQuestsHistory: CompletedQuestEntry[];
   unlockedBadgesMap: Record<string, string>;
+  centralizedProgression: CentralizedProgressionView;
+  refreshProgression: () => Promise<void>;
   safetySettings: UserSafetySettings;
   safetySaving: boolean;
   safetyReportsCount: number;
@@ -257,7 +266,6 @@ export interface VibeContextValue {
 
   switchDemoProfile: (profileId: string) => void;
   resetDemoData: () => void;
-  grantDemoXp: (amount: number) => void;
   vibeurCelebrationOpen: boolean;
   dismissVibeurCelebration: () => void;
   joinQuest: (questId: string) => Promise<{ ok: boolean }>;
@@ -392,6 +400,11 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [vibeurCelebrationOpen, setVibeurCelebrationOpen] = useState(false);
   const [xpHistory, setXpHistory] = useState<XpHistoryEntry[]>([]);
+  const [vibePoints, setVibePoints] = useState<number>(0);
+  const [vibePointsHistory, setVibePointsHistory] = useState<VibePointHistoryEntry[]>([]);
+  const [serverPostsCount, setServerPostsCount] = useState<number>(0);
+  const [serverCompletedQuestsCount, setServerCompletedQuestsCount] = useState<number>(0);
+  const [loadedProgressionProfileId, setLoadedProgressionProfileId] = useState<string | null>(null);
   const [completedQuestsHistory, setCompletedQuestsHistory] = useState<CompletedQuestEntry[]>([]);
   const [unlockedBadgesMap, setUnlockedBadgesMap] = useState<Record<string, string>>({});
   const [safetySaving, setSafetySaving] = useState(false);
@@ -412,6 +425,12 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   const [communityDirectory, setCommunityDirectory] = useState<CommunityMemberCandidate[]>([]);
 
   const cloudSnapshotRef = useRef<CloudSyncSnapshot | null>(null);
+  const authoritativeProgressionRef = useRef<{
+    profileId: string;
+    totalXp: number;
+    completedQuestIds: string[];
+    peerXpByProfileId: Record<string, number>;
+  } | null>(null);
 
   const { locale, toggleLocale, t, localize } = useI18n();
   const store = useVibeStore();
@@ -479,12 +498,78 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       (snapshot) => {
         cloudSnapshotRef.current = snapshot;
         store.mergeCloudSnapshot(firebaseUser.uid, snapshot);
+        const authProg = authoritativeProgressionRef.current;
+        if (authProg && authProg.profileId === firebaseUser.uid) {
+          store.hydrateProgressionState(
+            authProg.profileId,
+            authProg.completedQuestIds,
+            authProg.totalXp,
+            authProg.peerXpByProfileId
+          );
+        }
       }
     );
 
     return unsubscribe;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady, firebaseUser?.uid, needsCloudOnboarding, ownCloudBirthDate]);
+
+  const applyProgressionSnapshot = useCallback(
+    (profileId: string, snap: ProgressionSnapshotResponse) => {
+      setXpHistory(snap.xpHistory);
+      setVibePoints(snap.vibePoints);
+      setVibePointsHistory(snap.vibePointsHistory);
+      setCompletedQuestsHistory(snap.completedQuests);
+      setServerCompletedQuestsCount(snap.completedQuestsCount);
+      setServerPostsCount(snap.postsCount);
+
+      const badgeMap: Record<string, string> = {};
+      for (const b of snap.unlockedBadges) {
+        badgeMap[b.badgeId] = b.unlockedAt;
+      }
+      setUnlockedBadgesMap(badgeMap);
+      setLoadedProgressionProfileId(profileId);
+
+      if (snap.rankThresholds) {
+        setRankThresholds(normalizeRankThresholds(snap.rankThresholds));
+      }
+
+      const completedIds = snap.completedQuests.map((q) => q.questId);
+      authoritativeProgressionRef.current = {
+        profileId,
+        totalXp: snap.totalXp,
+        completedQuestIds: completedIds,
+        peerXpByProfileId: snap.peerXpByProfileId,
+      };
+      store.hydrateProgressionState(profileId, completedIds, snap.totalXp, snap.peerXpByProfileId);
+
+      if (firebaseUser && !needsCloudOnboarding && profileId === firebaseUser.uid) {
+        void cloudAwardUserXp(firebaseUser.uid, snap.totalXp).catch(() => undefined);
+      }
+    },
+    [firebaseUser, needsCloudOnboarding, store]
+  );
+
+  const refreshProgression = useCallback(async () => {
+    if (!authReady || authStatus === 'welcome' || authStatus === 'guest') return;
+    const isAuthed = Boolean(firebaseUser && !needsCloudOnboarding);
+    const activeProfileId = isAuthed && firebaseUser ? firebaseUser.uid : store.currentUser.id;
+    const localPostsCount = store.state.posts.filter(
+      (p) => p.authorId === activeProfileId && p.status === 'active'
+    ).length;
+    const snap = await fetchProgressionFromDb(activeProfileId, isAuthed, localPostsCount);
+    if (snap) {
+      applyProgressionSnapshot(activeProfileId, snap);
+    }
+  }, [
+    applyProgressionSnapshot,
+    authReady,
+    authStatus,
+    firebaseUser,
+    needsCloudOnboarding,
+    store.currentUser.id,
+    store.state.posts,
+  ]);
 
   // Hydrate customized profile from PostgreSQL on login, reconnection, or demo profile switch
   useEffect(() => {
@@ -514,27 +599,32 @@ export function VibeProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady, authStatus, firebaseUser?.uid, needsCloudOnboarding, store.currentUser.id]);
 
-  // Hydrate real XP history, completed quests history, and unlocked badges from PostgreSQL
+  // Hydrate centralized progression (XP, Points VIBE, completed quests, badges, peer XP) from PostgreSQL
   useEffect(() => {
-    if (!authReady || authStatus === 'welcome') return;
+    if (!authReady || authStatus === 'welcome' || authStatus === 'guest') {
+      setLoadedProgressionProfileId(null);
+      return;
+    }
     const isAuthed = Boolean(firebaseUser && !needsCloudOnboarding);
     const activeProfileId = isAuthed && firebaseUser ? firebaseUser.uid : store.currentUser.id;
     let cancelled = false;
 
-    void fetchProgressionFromDb(activeProfileId, isAuthed).then((snap) => {
-      if (cancelled) return;
-      setXpHistory(snap.xpHistory);
-      setCompletedQuestsHistory(snap.completedQuests);
-      const badgeMap: Record<string, string> = {};
-      for (const b of snap.unlockedBadges) {
-        badgeMap[b.badgeId] = b.unlockedAt;
-      }
-      setUnlockedBadgesMap(badgeMap);
-      store.hydrateProgressionState(
-        activeProfileId,
-        snap.completedQuests.map((q) => q.questId),
-        snap.totalRecordedXp
-      );
+    setLoadedProgressionProfileId(null);
+    setXpHistory([]);
+    setVibePoints(0);
+    setVibePointsHistory([]);
+    setCompletedQuestsHistory([]);
+    setServerCompletedQuestsCount(0);
+    setServerPostsCount(0);
+    setUnlockedBadgesMap({});
+
+    const localPostsCount = store.state.posts.filter(
+      (p) => p.authorId === activeProfileId && p.status === 'active'
+    ).length;
+
+    void fetchProgressionFromDb(activeProfileId, isAuthed, localPostsCount).then((snap) => {
+      if (cancelled || !snap) return;
+      applyProgressionSnapshot(activeProfileId, snap);
     });
 
     return () => {
@@ -755,6 +845,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
         });
         setRankThresholds(saved.thresholds);
         triggerLeaderboardRefresh();
+        void refreshProgression();
         setToastMessage(t.admin.ranksConfig.savedToast);
         return { ok: true };
       } catch (err) {
@@ -772,6 +863,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
     [
       firebaseUser,
       needsCloudOnboarding,
+      refreshProgression,
       store.currentUser.id,
       triggerLeaderboardRefresh,
       t.admin.ranksConfig.savedToast,
@@ -791,6 +883,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       });
       setRankThresholds(reset.thresholds);
       triggerLeaderboardRefresh();
+      void refreshProgression();
       setToastMessage(t.admin.ranksConfig.resetToast);
       return { ok: true };
     } catch (err) {
@@ -802,6 +895,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   }, [
     firebaseUser,
     needsCloudOnboarding,
+    refreshProgression,
     store.currentUser.id,
     triggerLeaderboardRefresh,
     t.admin.ranksConfig.resetToast,
@@ -829,16 +923,6 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   const dismissVibeurCelebration = useCallback(() => {
     setVibeurCelebrationOpen(false);
   }, []);
-
-  const grantDemoXp = useCallback(
-    (amount: number) => {
-      store.grantDemoXp(amount);
-      if (firebaseUser && !needsCloudOnboarding) {
-        void cloudAwardUserXp(firebaseUser.uid, store.currentUser.xp + amount);
-      }
-    },
-    [store, firebaseUser, needsCloudOnboarding]
-  );
 
   const signInWithGoogle = useCallback(async () => {
     try {
@@ -907,6 +991,11 @@ export function VibeProvider({ children }: { children: ReactNode }) {
         setAuthStatus('authenticated');
         setActivePillar('vibe');
         setToastMessage(t.auth.welcomeToast);
+        void awardStarterBonusToDb(true).then((snap) => {
+          if (snap) {
+            applyProgressionSnapshot(cloudProfile.id, snap);
+          }
+        });
         return { ok: true };
       }
 
@@ -918,7 +1007,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       }
       return res;
     },
-    [firebaseUser, store, t.auth.welcomeToast]
+    [applyProgressionSnapshot, firebaseUser, store, t.auth.welcomeToast]
   );
 
   const continueAsGuest = useCallback(() => {
@@ -951,28 +1040,30 @@ export function VibeProvider({ children }: { children: ReactNode }) {
           dayKey
         );
         const isAuthed = Boolean(firebaseUser && !needsCloudOnboarding);
+        const isGuest = authStatus === 'guest';
         const targetId = isAuthed && firebaseUser ? firebaseUser.uid : store.currentUser.id;
+        const community = store.state.communities.find((c) => c.id === communityId);
+        const commFr = community ? community.name.fr : 'VIBE';
+        const commEn = community ? community.name.en : 'VIBE';
+        const labelFr = `Publication dans ${commFr}`;
+        const labelEn = `Published post in ${commEn}`;
 
-        if (awardedXp > 0) {
-          const community = store.state.communities.find((c) => c.id === communityId);
-          const commFr = community ? community.name.fr : 'VIBE';
-          const commEn = community ? community.name.en : 'VIBE';
-          const nowIso = new Date().toISOString();
-          const labelFr = `Publication dans ${commFr}`;
-          const labelEn = `Published post in ${commEn}`;
-
-          setXpHistory((prev) => [
-            {
-              id: `local_post_${postId}`,
-              actionType: 'post_published',
-              sourceId: postId,
-              labelFr,
-              labelEn,
-              xpAmount: awardedXp,
-              createdAt: nowIso,
-            },
-            ...prev.filter((e) => !(e.actionType === 'post_published' && e.sourceId === postId)),
-          ]);
+        if (!isGuest) {
+          if (awardedXp > 0) {
+            const nowIso = new Date().toISOString();
+            setXpHistory((prev) => [
+              {
+                id: `local_post_${postId}`,
+                actionType: 'post_published',
+                sourceId: postId,
+                labelFr,
+                labelEn,
+                xpAmount: awardedXp,
+                createdAt: nowIso,
+              },
+              ...prev.filter((e) => !(e.actionType === 'post_published' && e.sourceId === postId)),
+            ]);
+          }
 
           void recordXpEventInDb(
             targetId,
@@ -981,13 +1072,13 @@ export function VibeProvider({ children }: { children: ReactNode }) {
               sourceId: postId,
               labelFr,
               labelEn,
-              xpAmount: awardedXp,
+              xpAmount: POST_XP_REWARD,
             },
             isAuthed
           ).then((snap) => {
             if (snap) {
-              setXpHistory(snap.xpHistory);
-              setCompletedQuestsHistory(snap.completedQuests);
+              applyProgressionSnapshot(targetId, snap);
+              triggerLeaderboardRefresh();
             }
           });
         }
@@ -996,14 +1087,11 @@ export function VibeProvider({ children }: { children: ReactNode }) {
           const isMinor = getAgeGroup(store.currentUser.birthDate).ageGroup === '15-17';
           const effectiveSens: SensitivityLevel = isMinor ? 'standard' : sensitivity;
           void cloudCreatePost(firebaseUser.uid, postId, communityId, body, effectiveSens, attachments);
-          if (awardedXp > 0) {
-            void cloudAwardUserXp(firebaseUser.uid, store.currentUser.xp + awardedXp);
-          }
         }
       }
       return res;
     },
-    [store, firebaseUser, needsCloudOnboarding]
+    [applyProgressionSnapshot, authStatus, firebaseUser, needsCloudOnboarding, store, triggerLeaderboardRefresh]
   );
 
   const votePostPoll = useCallback(
@@ -1431,16 +1519,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
           applySidequestsSnapshot(activeProfileId, res.snapshot);
         }
         if (res.progression) {
-          setXpHistory(res.progression.xpHistory);
-          setCompletedQuestsHistory(res.progression.completedQuests);
-          store.hydrateProgressionState(
-            activeProfileId,
-            res.progression.completedQuests.map((q) => q.questId),
-            res.progression.totalRecordedXp
-          );
-          if (activeFirebaseUser && quest) {
-            void cloudAwardUserXp(activeFirebaseUser.uid, store.currentUser.xp + quest.xpReward);
-          }
+          applyProgressionSnapshot(activeProfileId, res.progression);
         }
         triggerLeaderboardRefresh();
         showToast(t.sidequest.collective.rewardsDistributedToast);
@@ -1449,7 +1528,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
         validatingCollectiveIdsRef.current.delete(questId);
       }
     },
-    [authStatus, firebaseUser, needsCloudOnboarding, store, applySidequestsSnapshot, triggerLeaderboardRefresh, showToast, t.unfiltered.signInToInteract, t.sidequest]
+    [authStatus, firebaseUser, needsCloudOnboarding, store, applySidequestsSnapshot, applyProgressionSnapshot, triggerLeaderboardRefresh, showToast, t.unfiltered.signInToInteract, t.sidequest]
   );
 
   const joinQuest = useCallback(
@@ -1592,57 +1671,54 @@ export function VibeProvider({ children }: { children: ReactNode }) {
             store.hydrateSidequests(activeProfileId, res.snapshot);
           }
           if (res.progression) {
-            setXpHistory(res.progression.xpHistory);
-            setCompletedQuestsHistory(res.progression.completedQuests);
+            applyProgressionSnapshot(activeProfileId, res.progression);
+          }
+          if (activeFirebaseUser) {
+            const inCloud = Boolean(cloudSnapshotRef.current?.cloudQuestIds.has(questId));
+            const nextParticipants =
+              currentStatus === 'open' ? quest.participantsCount + 1 : undefined;
+            void cloudUpdateQuestProgress(
+              activeFirebaseUser.uid,
+              questId,
+              'completed',
+              inCloud,
+              nextParticipants,
+              res.progression?.totalXp ?? store.currentUser.xp + quest.xpReward
+            );
           }
         } else {
           store.completeQuest(questId);
-        }
+          const titleFr = typeof quest.title === 'string' ? quest.title : quest.title.fr;
+          const titleEn = typeof quest.title === 'string' ? quest.title : quest.title.en;
+          const nowIso = new Date().toISOString();
 
-        const titleFr = typeof quest.title === 'string' ? quest.title : quest.title.fr;
-        const titleEn = typeof quest.title === 'string' ? quest.title : quest.title.en;
-        const nowIso = new Date().toISOString();
+          setXpHistory((prev) => [
+            {
+              id: `local_quest_${quest.id}`,
+              actionType: 'quest_completed',
+              sourceId: quest.id,
+              labelFr: titleFr,
+              labelEn: titleEn,
+              xpAmount: quest.xpReward,
+              createdAt: nowIso,
+            },
+            ...prev.filter((e) => !(e.actionType === 'quest_completed' && e.sourceId === quest.id)),
+          ]);
 
-        setXpHistory((prev) => [
-          {
-            id: `local_quest_${quest.id}`,
-            actionType: 'quest_completed',
-            sourceId: quest.id,
-            labelFr: titleFr,
-            labelEn: titleEn,
-            xpAmount: quest.xpReward,
-            createdAt: nowIso,
-          },
-          ...prev.filter((e) => !(e.actionType === 'quest_completed' && e.sourceId === quest.id)),
-        ]);
-
-        setCompletedQuestsHistory((prev) => [
-          {
-            id: `local_cq_${quest.id}`,
-            questId: quest.id,
-            titleFr,
-            titleEn,
-            scope: quest.scope,
-            difficulty: quest.difficulty,
-            category: quest.category,
-            xpAwarded: quest.xpReward,
-            completedAt: nowIso,
-          },
-          ...prev.filter((q) => q.questId !== quest.id),
-        ]);
-
-        if (activeFirebaseUser) {
-          const inCloud = Boolean(cloudSnapshotRef.current?.cloudQuestIds.has(questId));
-          const nextParticipants =
-            currentStatus === 'open' ? quest.participantsCount + 1 : undefined;
-          void cloudUpdateQuestProgress(
-            activeFirebaseUser.uid,
-            questId,
-            'completed',
-            inCloud,
-            nextParticipants,
-            store.currentUser.xp + quest.xpReward
-          );
+          setCompletedQuestsHistory((prev) => [
+            {
+              id: `local_cq_${quest.id}`,
+              questId: quest.id,
+              titleFr,
+              titleEn,
+              scope: quest.scope,
+              difficulty: quest.difficulty,
+              category: quest.category,
+              xpAwarded: quest.xpReward,
+              completedAt: nowIso,
+            },
+            ...prev.filter((q) => q.questId !== quest.id),
+          ]);
         }
         triggerLeaderboardRefresh();
         return { ok: true };
@@ -1650,7 +1726,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
         completingQuestIdsRef.current.delete(questId);
       }
     },
-    [store, authStatus, firebaseUser, needsCloudOnboarding, showToast, t.sidequest, triggerLeaderboardRefresh]
+    [applyProgressionSnapshot, store, authStatus, firebaseUser, needsCloudOnboarding, showToast, t.sidequest, triggerLeaderboardRefresh]
   );
 
   const createDiscussion = useCallback(
@@ -1679,6 +1755,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
           sensitivity: isMinor ? 'standard' : sensitivity,
         });
         triggerDiscussionsRefresh();
+        void refreshProgression();
       }
 
       if (activeFirebaseUser) {
@@ -1692,7 +1769,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       }
       return res;
     },
-    [authStatus, firebaseUser, needsCloudOnboarding, store, triggerDiscussionsRefresh]
+    [authStatus, firebaseUser, needsCloudOnboarding, refreshProgression, store, triggerDiscussionsRefresh]
   );
 
   const votePoll = useCallback(
@@ -1739,6 +1816,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
 
         if (res.ok) {
           store.hydrateUnfilteredPolls(activeProfileId, res.snapshot);
+          void refreshProgression();
           if (activeFirebaseUser) {
             void cloudVotePoll(activeFirebaseUser.uid, pollId, optionId).catch(() => undefined);
           }
@@ -1766,6 +1844,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       authStatus,
       firebaseUser,
       needsCloudOnboarding,
+      refreshProgression,
       store,
       submittingPollId,
       t.unfiltered.alreadyVotedError,
@@ -1953,6 +2032,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
         }).then(() => {
           triggerLeaderboardRefresh();
           triggerDiscoverRefresh();
+          void refreshProgression();
         });
       } else {
         triggerDiscoverRefresh();
@@ -1963,6 +2043,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       firebaseUser,
       needsCloudOnboarding,
       authStatus,
+      refreshProgression,
       triggerLeaderboardRefresh,
       triggerDiscoverRefresh,
     ]
@@ -2373,48 +2454,79 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       ).length,
     [store.state.directMessages, store.currentUser.id]
   );
-  const completedQuestsCount = useMemo(
-    () => store.state.quests.filter((q) => userQuestProgress[q.id] === 'completed').length,
-    [store.state.quests, userQuestProgress]
-  );
-  const userPostsCount = useMemo(
-    () =>
-      store.state.posts.filter(
-        (p) => p.authorId === store.currentUser.id && p.status === 'active'
-      ).length,
-    [store.state.posts, store.currentUser.id]
-  );
+  const completedQuestsCount = useMemo(() => {
+    const completedIds = new Set<string>();
+    for (const q of store.state.quests) {
+      if (userQuestProgress[q.id] === 'completed') {
+        completedIds.add(q.id);
+      }
+    }
+    for (const cq of completedQuestsHistory) {
+      completedIds.add(cq.questId);
+    }
+    return Math.max(completedIds.size, serverCompletedQuestsCount);
+  }, [store.state.quests, userQuestProgress, completedQuestsHistory, serverCompletedQuestsCount]);
 
-  // Sync newly earned progression badges to PostgreSQL whenever real metrics satisfy badge conditions
-  useEffect(() => {
-    if (!authReady || authStatus === 'welcome') return;
-    const evaluation = evaluateProgressionBadges(
-      {
+  const userPostsCount = useMemo(() => {
+    const localCount = store.state.posts.filter(
+      (p) => p.authorId === store.currentUser.id && p.status === 'active'
+    ).length;
+    const isLoadedForCurrent = loadedProgressionProfileId === store.currentUser.id;
+    return isLoadedForCurrent ? Math.max(localCount, serverPostsCount) : localCount;
+  }, [store.state.posts, store.currentUser.id, loadedProgressionProfileId, serverPostsCount]);
+
+  const centralizedProgression: CentralizedProgressionView = useMemo(
+    () =>
+      buildCentralizedProgressionView({
         xp: store.currentUser.xp,
+        vibePoints,
         completedQuestsCount,
         postsCount: userPostsCount,
         joinedCommunitiesCount: store.currentUser.joinedCommunityIds.length,
+        xpHistory,
+        vibePointsHistory,
+        completedQuests: completedQuestsHistory,
+        persistedUnlockedMap: unlockedBadgesMap,
         rankThresholds,
-      },
-      unlockedBadgesMap
-    );
-    const newlyUnlockedIds = evaluation.unlocked
+      }),
+    [
+      store.currentUser.xp,
+      store.currentUser.joinedCommunityIds.length,
+      vibePoints,
+      completedQuestsCount,
+      userPostsCount,
+      xpHistory,
+      vibePointsHistory,
+      completedQuestsHistory,
+      unlockedBadgesMap,
+      rankThresholds,
+    ]
+  );
+
+  // Sync newly earned progression badges to PostgreSQL only once server progression is loaded for this profile
+  useEffect(() => {
+    if (!authReady || authStatus === 'welcome' || authStatus === 'guest') return;
+    const isAuthed = Boolean(firebaseUser && !needsCloudOnboarding);
+    const activeProfileId = isAuthed && firebaseUser ? firebaseUser.uid : store.currentUser.id;
+    if (loadedProgressionProfileId !== activeProfileId) return;
+
+    const newlyUnlockedIds = centralizedProgression.badges.unlocked
       .filter((b) => !unlockedBadgesMap[b.definition.id])
       .map((b) => b.definition.id);
     if (newlyUnlockedIds.length === 0) return;
 
-    const isAuthed = Boolean(firebaseUser && !needsCloudOnboarding);
-    const targetId = isAuthed && firebaseUser ? firebaseUser.uid : store.currentUser.id;
     let cancelled = false;
 
-    void syncUnlockedBadgesToDb(targetId, newlyUnlockedIds, isAuthed).then((badges) => {
-      if (cancelled || !badges) return;
-      const nextMap: Record<string, string> = {};
-      for (const b of badges) {
-        nextMap[b.badgeId] = b.unlockedAt;
+    void syncUnlockedBadgesToDb(activeProfileId, newlyUnlockedIds, isAuthed, userPostsCount).then(
+      (badges) => {
+        if (cancelled || !badges) return;
+        const nextMap: Record<string, string> = {};
+        for (const b of badges) {
+          nextMap[b.badgeId] = b.unlockedAt;
+        }
+        setUnlockedBadgesMap(nextMap);
       }
-      setUnlockedBadgesMap(nextMap);
-    });
+    );
 
     return () => {
       cancelled = true;
@@ -2424,13 +2536,11 @@ export function VibeProvider({ children }: { children: ReactNode }) {
     authStatus,
     firebaseUser,
     needsCloudOnboarding,
+    loadedProgressionProfileId,
     store.currentUser.id,
-    store.currentUser.xp,
-    store.currentUser.joinedCommunityIds.length,
-    completedQuestsCount,
-    userPostsCount,
+    centralizedProgression.badges.unlocked,
     unlockedBadgesMap,
-    rankThresholds,
+    userPostsCount,
   ]);
 
   const value: VibeContextValue = useMemo(
@@ -2445,9 +2555,13 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       unreadDmCount,
       completedQuestsCount,
       userPostsCount,
+      vibePoints,
       xpHistory,
+      vibePointsHistory,
       completedQuestsHistory,
       unlockedBadgesMap,
+      centralizedProgression,
+      refreshProgression,
       safetySettings,
       safetySaving,
       safetyReportsCount,
@@ -2488,7 +2602,6 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       signOutToWelcome,
       switchDemoProfile: store.switchDemoProfile,
       resetDemoData: store.resetDemoData,
-      grantDemoXp,
       vibeurCelebrationOpen,
       dismissVibeurCelebration,
       joinQuest,
@@ -2559,9 +2672,13 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       unreadDmCount,
       completedQuestsCount,
       userPostsCount,
+      vibePoints,
       xpHistory,
+      vibePointsHistory,
       completedQuestsHistory,
       unlockedBadgesMap,
+      centralizedProgression,
+      refreshProgression,
       safetySettings,
       safetySaving,
       safetyReportsCount,
@@ -2595,7 +2712,6 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       registerAccount,
       continueAsGuest,
       signOutToWelcome,
-      grantDemoXp,
       vibeurCelebrationOpen,
       dismissVibeurCelebration,
       joinQuest,
