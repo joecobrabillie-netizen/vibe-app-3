@@ -23,7 +23,8 @@ export default defineConfig({
     user,
     password,
     database: sqlDbName,
-    ssl: false,
+    // Neon (hébergement gratuit) exige TLS : activé via SQL_SSL=true.
+    ssl: process.env['SQL_SSL'] === 'true' ? { rejectUnauthorized: false } : false,
   },
   verbose: true,
 });
