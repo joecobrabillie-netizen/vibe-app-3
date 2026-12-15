@@ -1,7 +1,11 @@
 import { DEMO_SEED_STATE } from '../data/demoSeed';
 import { TRANSLATIONS } from '../i18n/translations';
 import {
+  DirectMessage,
   DirectMessageAttachment,
+  DirectMessageDeliveryStatus,
+  DirectMessageForwardMeta,
+  DirectMessageReplySnapshot,
   DiscussionCategory,
   DiscussionTopic,
   Post,
@@ -14,6 +18,7 @@ import {
   VibeDemoState,
 } from '../types/vibe';
 import { toggleMessageReactionMap } from './chatMedia';
+import { MAX_PINNED_MESSAGES_PER_THREAD } from './messages';
 import {
   validateProfileCustomizationDraft,
   type ProfileCustomizationDraft,
@@ -314,6 +319,21 @@ export function createQuestState(
         [newQuest.id]: 0,
       },
     },
+  };
+}
+
+export function grantDemoXpState(
+  prev: VibeDemoState,
+  amount: number
+): VibeDemoState {
+  const safeAmount = Number.isFinite(amount) ? Math.max(0, Math.floor(amount)) : 0;
+  if (safeAmount <= 0) return prev;
+
+  return {
+    ...prev,
+    profiles: prev.profiles.map((p) =>
+      p.id === prev.currentUserId ? { ...p, xp: p.xp + safeAmount } : p
+    ),
   };
 }
 
@@ -933,12 +953,6 @@ export function toggleArchiveQuestState(
 
 // --- DIRECT MESSAGES STATE TRANSITIONS ---
 
-export interface SendDirectMessageOptions {
-  replyTo?: import('../types/vibe').DirectMessageReplyPreview;
-  forwardedFrom?: import('../types/vibe').DirectMessageForwardMeta;
-  deliveredAt?: string;
-}
-
 export function sendDirectMessageState(
   prev: VibeDemoState,
   recipientId: string,
@@ -946,7 +960,9 @@ export function sendDirectMessageState(
   timestamp: number = Date.now(),
   id?: string,
   attachment?: DirectMessageAttachment,
-  options?: SendDirectMessageOptions
+  replyTo?: DirectMessageReplySnapshot,
+  forwardedFrom?: DirectMessageForwardMeta,
+  deliveryStatus: DirectMessageDeliveryStatus = 'sent'
 ): VibeDemoState {
   const trimmed = body.trim().slice(0, MAX_DM_BODY_LENGTH);
   if (!trimmed && !attachment) return prev;
@@ -965,18 +981,17 @@ export function sendDirectMessageState(
   if (!allowed) return prev;
 
   const threadId = makeDmThreadId(sender.id, recipient.id);
-  const iso = new Date(timestamp).toISOString();
-  const newMessage: import('../types/vibe').DirectMessage = {
+  const newMessage: DirectMessage = {
     id: id || makeId('dm'),
     threadId,
     senderId: sender.id,
     recipientId: recipient.id,
     body: trimmed,
     ...(attachment ? { attachment } : {}),
-    ...(options?.replyTo ? { replyTo: options.replyTo } : {}),
-    ...(options?.forwardedFrom ? { forwardedFrom: options.forwardedFrom } : {}),
-    deliveredAt: options?.deliveredAt || iso,
-    createdAt: iso,
+    ...(replyTo ? { replyTo } : {}),
+    ...(forwardedFrom ? { forwardedFrom } : {}),
+    deliveryStatus,
+    createdAt: new Date(timestamp).toISOString(),
     read: false,
     status: 'active' as const,
   };
@@ -990,7 +1005,7 @@ export function sendDirectMessageState(
 export function markThreadReadState(
   prev: VibeDemoState,
   partnerId: string,
-  readAtIso: string = new Date().toISOString()
+  readAt: string = new Date().toISOString()
 ): VibeDemoState {
   const hasUnread = prev.directMessages.some(
     (m) =>
@@ -1008,34 +1023,13 @@ export function markThreadReadState(
       m.senderId === partnerId &&
       m.recipientId === prev.currentUserId &&
       !m.read
-        ? { ...m, read: true, readAt: m.readAt || readAtIso, deliveredAt: m.deliveredAt || readAtIso }
-        : m
-    ),
-  };
-}
-
-export function markDmDeliveredState(
-  prev: VibeDemoState,
-  partnerId: string,
-  deliveredAtIso: string = new Date().toISOString()
-): VibeDemoState {
-  const needsUpdate = prev.directMessages.some(
-    (m) =>
-      m.status === 'active' &&
-      m.senderId === prev.currentUserId &&
-      m.recipientId === partnerId &&
-      !m.deliveredAt
-  );
-  if (!needsUpdate) return prev;
-
-  return {
-    ...prev,
-    directMessages: prev.directMessages.map((m) =>
-      m.status === 'active' &&
-      m.senderId === prev.currentUserId &&
-      m.recipientId === partnerId &&
-      !m.deliveredAt
-        ? { ...m, deliveredAt: deliveredAtIso }
+        ? {
+            ...m,
+            read: true,
+            deliveryStatus: 'read',
+            readAt: m.readAt || readAt,
+            deliveredAt: m.deliveredAt || readAt,
+          }
         : m
     ),
   };
@@ -1044,15 +1038,16 @@ export function markDmDeliveredState(
 export function editDirectMessageState(
   prev: VibeDemoState,
   messageId: string,
-  nextBody: string,
+  body: string,
   timestamp: number = Date.now()
 ): VibeDemoState {
-  const trimmed = nextBody.trim().slice(0, MAX_DM_BODY_LENGTH);
-  if (!trimmed || !sanitizeUserText(trimmed).safe) return prev;
   const target = prev.directMessages.find((m) => m.id === messageId);
   if (!target || target.senderId !== prev.currentUserId || target.status !== 'active') {
     return prev;
   }
+  const trimmed = body.trim().slice(0, MAX_DM_BODY_LENGTH);
+  if (!trimmed && !target.attachment) return prev;
+  if (trimmed && !sanitizeUserText(trimmed).safe) return prev;
 
   return {
     ...prev,
@@ -1076,7 +1071,9 @@ export function deleteDirectMessageState(
   return {
     ...prev,
     directMessages: prev.directMessages.map((m) =>
-      m.id === messageId ? { ...m, status: 'deleted', pinnedInThread: false } : m
+      m.id === messageId
+        ? { ...m, status: 'deleted', isPinned: false, pinnedAt: undefined, pinnedById: undefined }
+        : m
     ),
   };
 }
@@ -1109,94 +1106,111 @@ export function toggleDirectMessageReactionState(
 
 export function togglePinDirectMessageState(
   prev: VibeDemoState,
-  messageId: string
+  messageId: string,
+  timestamp: number = Date.now()
 ): VibeDemoState {
   const target = prev.directMessages.find((m) => m.id === messageId);
   if (!target || target.status !== 'active') return prev;
   if (target.senderId !== prev.currentUserId && target.recipientId !== prev.currentUserId) {
     return prev;
   }
-  const nextPinned = !target.pinnedInThread;
+  const nextPinned = !target.isPinned;
+  if (nextPinned) {
+    const pinnedCount = prev.directMessages.filter(
+      (m) => m.threadId === target.threadId && m.status === 'active' && m.isPinned
+    ).length;
+    if (pinnedCount >= MAX_PINNED_MESSAGES_PER_THREAD) return prev;
+  }
+
   return {
     ...prev,
     directMessages: prev.directMessages.map((m) =>
       m.id === messageId
         ? {
             ...m,
-            pinnedInThread: nextPinned,
-            pinnedBy: nextPinned ? prev.currentUserId : undefined,
+            isPinned: nextPinned,
+            pinnedAt: nextPinned ? new Date(timestamp).toISOString() : undefined,
+            pinnedById: nextPinned ? prev.currentUserId : undefined,
           }
         : m
     ),
   };
 }
 
-export function togglePinConversationState(
+export function upsertDirectMessageState(
   prev: VibeDemoState,
-  partnerId: string
+  message: DirectMessage
 ): VibeDemoState {
-  const userId = prev.currentUserId;
-  if (!partnerId || partnerId === userId) return prev;
-  const currentMap = prev.pinnedConversations ?? {};
-  const list = currentMap[userId] ?? [];
-  const nextList = list.includes(partnerId)
-    ? list.filter((id) => id !== partnerId)
-    : [...list, partnerId];
+  const exists = prev.directMessages.some((m) => m.id === message.id);
+  const next = exists
+    ? prev.directMessages.map((m) => (m.id === message.id ? message : m))
+    : [...prev.directMessages, message];
+  next.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   return {
     ...prev,
-    pinnedConversations: {
-      ...currentMap,
-      [userId]: nextList,
-    },
+    directMessages: next,
   };
 }
 
-export function upsertDirectMessageFromServerState(
+export function hydrateMessagesSnapshotState(
   prev: VibeDemoState,
-  incoming: import('../types/vibe').DirectMessage
+  actorId: string,
+  serverMessages: DirectMessage[]
 ): VibeDemoState {
-  const idx = prev.directMessages.findIndex((m) => m.id === incoming.id);
-  if (idx >= 0) {
-    const next = [...prev.directMessages];
-    next[idx] = { ...next[idx], ...incoming };
-    return { ...prev, directMessages: next };
-  }
-  return {
-    ...prev,
-    directMessages: [...prev.directMessages, incoming].sort(
-      (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)
-    ),
-  };
-}
-
-export function mergeServerDirectMessagesState(
-  prev: VibeDemoState,
-  serverMessages: import('../types/vibe').DirectMessage[],
-  pinnedPartnerIds?: string[]
-): VibeDemoState {
-  const serverById = new Map(serverMessages.map((m) => [m.id, m]));
-  const merged = new Map<string, import('../types/vibe').DirectMessage>();
-  for (const m of prev.directMessages) {
-    merged.set(m.id, serverById.get(m.id) ?? m);
-  }
-  for (const sm of serverMessages) {
-    merged.set(sm.id, sm);
-  }
-  const sorted = Array.from(merged.values()).sort(
+  const serverIds = new Set(serverMessages.map((m) => m.id));
+  const preservedUnrelated = prev.directMessages.filter(
+    (m) => m.senderId !== actorId && m.recipientId !== actorId && !serverIds.has(m.id)
+  );
+  const merged = [...preservedUnrelated, ...serverMessages].sort(
     (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)
   );
   return {
     ...prev,
-    directMessages: sorted,
-    ...(pinnedPartnerIds !== undefined
-      ? {
-          pinnedConversations: {
-            ...(prev.pinnedConversations ?? {}),
-            [prev.currentUserId]: pinnedPartnerIds,
-          },
-        }
-      : {}),
+    directMessages: merged,
   };
+}
+
+export function markThreadDeliveredState(
+  prev: VibeDemoState,
+  messageIds: string[],
+  deliveredAt: string
+): VibeDemoState {
+  if (messageIds.length === 0) return prev;
+  const idSet = new Set(messageIds);
+  let changed = false;
+  const next = prev.directMessages.map((m) => {
+    if (!idSet.has(m.id) || m.read || m.deliveryStatus === 'read') return m;
+    if (m.deliveryStatus === 'delivered') return m;
+    changed = true;
+    return {
+      ...m,
+      deliveryStatus: 'delivered' as const,
+      deliveredAt: m.deliveredAt || deliveredAt,
+    };
+  });
+  return changed ? { ...prev, directMessages: next } : prev;
+}
+
+export function markMessagesReadByIdsState(
+  prev: VibeDemoState,
+  messageIds: string[],
+  readAt: string
+): VibeDemoState {
+  if (messageIds.length === 0) return prev;
+  const idSet = new Set(messageIds);
+  let changed = false;
+  const next = prev.directMessages.map((m) => {
+    if (!idSet.has(m.id) || (m.read && m.deliveryStatus === 'read')) return m;
+    changed = true;
+    return {
+      ...m,
+      read: true,
+      deliveryStatus: 'read' as const,
+      readAt: m.readAt || readAt,
+      deliveredAt: m.deliveredAt || readAt,
+    };
+  });
+  return changed ? { ...prev, directMessages: next } : prev;
 }
 
 export function updateProfileCustomizationState(

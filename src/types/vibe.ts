@@ -238,7 +238,7 @@ export type DirectMessageAttachment =
       durationSec: number;
       waveform: number[];
       mimeType?: string;
-      attachmentId?: string;
+      sizeBytes?: number;
     }
   | {
       kind: 'image';
@@ -246,16 +246,14 @@ export type DirectMessageAttachment =
       name: string;
       sizeBytes: number;
       mimeType?: string;
-      attachmentId?: string;
     }
   | {
       kind: 'video';
       url: string;
       name: string;
       sizeBytes: number;
-      mimeType?: string;
       durationSec?: number;
-      attachmentId?: string;
+      mimeType?: string;
     }
   | {
       kind: 'document';
@@ -264,23 +262,26 @@ export type DirectMessageAttachment =
       extension: string;
       sizeBytes: number;
       mimeType?: string;
-      attachmentId?: string;
     }
   | {
-      kind: 'post';
+      kind: 'vibe_post';
       postId: string;
       authorId: string;
       authorName: string;
       authorUsername: string;
+      communityId: string;
       communityName: string;
       excerpt: string;
       imageUrl?: string;
-      createdAt?: string;
+      audioBpm?: number;
+      audioLabel?: string;
     };
 
 export type DirectMessageReactionMap = Record<string, string[]>;
 
-export interface DirectMessageReplyPreview {
+export type DirectMessageDeliveryStatus = 'sent' | 'delivered' | 'read';
+
+export interface DirectMessageReplySnapshot {
   messageId: string;
   senderId: string;
   senderName: string;
@@ -289,7 +290,7 @@ export interface DirectMessageReplyPreview {
 }
 
 export interface DirectMessageForwardMeta {
-  originalMessageId: string;
+  messageId: string;
   originalSenderName: string;
 }
 
@@ -300,27 +301,37 @@ export interface DirectMessage {
   recipientId: string;
   body: string;
   attachment?: DirectMessageAttachment;
-  replyTo?: DirectMessageReplyPreview;
-  forwardedFrom?: DirectMessageForwardMeta;
   reactions?: DirectMessageReactionMap;
-  createdAt: string;
+  replyTo?: DirectMessageReplySnapshot;
+  forwardedFrom?: DirectMessageForwardMeta;
+  deliveryStatus?: DirectMessageDeliveryStatus;
   deliveredAt?: string;
-  read: boolean;
   readAt?: string;
   editedAt?: string;
-  pinnedInThread?: boolean;
-  pinnedBy?: string;
+  isPinned?: boolean;
+  pinnedAt?: string;
+  pinnedById?: string;
+  createdAt: string;
+  read: boolean;
   status: 'active' | 'deleted';
 }
 
-export interface DmPresenceInfo {
-  profileId: string;
-  isOnline: boolean;
-  lastActiveAt: string | null;
-  showPresence: boolean;
+export interface DmThreadState {
+  threadId: string;
+  partnerId: string;
+  isPinned: boolean;
+  pinnedAt?: string;
+  isMuted: boolean;
+  isArchived: boolean;
+  lastReadAt?: string;
 }
 
-export type DmConnectionStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting';
+export interface DmPresenceInfo {
+  userId: string;
+  isOnline: boolean;
+  lastActiveAt?: string | null;
+  canSeeLastActive: boolean;
+}
 
 export interface DailyXpCounter {
   date: string;
@@ -343,7 +354,6 @@ export interface VibeDemoState {
   moderationLogs: ModerationLog[];
   notifications: AppNotification[];
   directMessages: DirectMessage[];
-  pinnedConversations?: Record<string, string[]>;
   questProgress: Record<string, Record<string, QuestStatus>>;
   questStepProgress?: Record<string, Record<string, number>>;
   reactions: Record<string, Record<string, ReactionKind>>;

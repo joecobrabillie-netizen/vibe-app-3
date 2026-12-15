@@ -1,422 +1,510 @@
-import crypto from 'node:crypto';
-import { and, asc, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
-  dmAttachments,
   dmMessages,
-  dmPresence,
-  dmThreadPrefs,
-  type DbDmAttachmentPayload,
-  type DbDmForwardMetaPayload,
-  type DbDmReplyPreviewPayload,
+  dmThreadStates,
+  userBlocks,
+  userCommunityMemberships,
+  userFriendships,
+  userPresence,
+  userProfiles,
+  userSafetySettings,
   type DmMessageRow,
+  type DmThreadStateRow,
 } from './schema.ts';
+import { DEMO_SEED_STATE } from '../data/demoSeed.ts';
 import { withDbRetry } from '../logic/dbResilience.ts';
-import { toggleMessageReactionMap } from '../logic/chatMedia.ts';
 import {
-  sanitizePresenceForViewer,
-  validateAttachmentFileMeta,
+  buildReplySnapshot,
+  MAX_PINNED_MESSAGES_PER_THREAD,
+  resolveDeliveryStatus,
+  validateDirectMessageAttachment,
+  validateDirectMessageBody,
 } from '../logic/messages.ts';
-import { DEMO_AUTHORITATIVE_BIRTHDATES } from '../logic/safetyPolicy.ts';
-import { getAgeGroup, makeDmThreadId, sanitizeUserText } from '../logic/vibeRules.ts';
+import {
+  clampSafetySettingsForAge,
+  DEMO_AUTHORITATIVE_BIRTHDATES,
+  evaluateSafetyAccess,
+  getDefaultSafetySettings,
+  type CommentPolicy,
+  type CommunitiesVisibility,
+  type DmPolicy,
+  type ProfileVisibility,
+  type SafetyAccessParticipant,
+  type UserSafetySettings,
+} from '../logic/safetyPolicy.ts';
+import { toggleMessageReactionMap } from '../logic/chatMedia.ts';
+import { getAgeGroup, makeDmThreadId, makeId } from '../logic/vibeRules.ts';
 import type {
-  AgeGroup,
   DirectMessage,
   DirectMessageAttachment,
+  DirectMessageForwardMeta,
+  DirectMessageReplySnapshot,
   DmPresenceInfo,
+  DmThreadState,
 } from '../types/vibe.ts';
 
-const ATTACHMENT_TOKEN_KEY =
-  process.env['DM_ATTACHMENT_SECRET'] ||
-  process.env['SQL_ADMIN_PASSWORD'] ||
-  'vibe-dm-attachment-hmac-key';
+const ALLOWED_DEMO_IDS = new Set(['user_maya', 'user_leo', 'user_sora']);
+let seedPromise: Promise<void> | null = null;
 
-export function signAttachmentToken(attachmentId: string): string {
-  return crypto
-    .createHmac('sha256', ATTACHMENT_TOKEN_KEY)
-    .update(attachmentId)
-    .digest('hex')
-    .slice(0, 24);
+export function toSafetyUid(userId: string): string {
+  return ALLOWED_DEMO_IDS.has(userId) ? `demo:${userId}` : userId;
 }
 
-export function verifyAttachmentToken(attachmentId: string, token: string): boolean {
-  if (!attachmentId || !token) return false;
-  const expected = signAttachmentToken(attachmentId);
-  if (token.length !== expected.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(token), Buffer.from(expected));
-}
-
-export function buildAuthorizedAttachmentUrl(attachmentId: string): string {
-  return `/api/messages/attachments/${encodeURIComponent(attachmentId)}?token=${signAttachmentToken(attachmentId)}`;
-}
-
-let seededDmOnce = false;
-
-export async function ensureSeedDirectMessagesInDb(): Promise<void> {
-  if (seededDmOnce) return;
-  const now = Date.now();
-  const isoMinAgo = (m: number) => new Date(now - m * 60_000);
-  const seedRows = [
-    {
-      id: 'dm_1',
-      threadId: 'user_maya__user_sora',
-      senderUid: 'demo:user_sora',
-      recipientUid: 'demo:user_maya',
-      senderId: 'user_sora',
-      recipientId: 'user_maya',
-      body: 'Salut Maya ! Ta session synthé à 92 BPM est super propre, tu veux qu’on cale une piste guitare ce soir ?',
-      deliveredAt: isoMinAgo(48),
-      read: true,
-      readAt: isoMinAgo(45),
-      status: 'active',
-      createdAt: isoMinAgo(48),
-      updatedAt: isoMinAgo(48),
-    },
-    {
-      id: 'dm_2',
-      threadId: 'user_maya__user_sora',
-      senderUid: 'demo:user_maya',
-      recipientUid: 'demo:user_sora',
-      senderId: 'user_maya',
-      recipientId: 'user_sora',
-      body: 'Grave partante ! Envoie-moi ta prise quand tu es prête et je l’intègre au mix.',
-      deliveredAt: isoMinAgo(32),
-      read: true,
-      readAt: isoMinAgo(30),
-      status: 'active',
-      createdAt: isoMinAgo(32),
-      updatedAt: isoMinAgo(32),
-    },
-    {
-      id: 'dm_3',
-      threadId: 'user_maya__user_sora',
-      senderUid: 'demo:user_sora',
-      recipientUid: 'demo:user_maya',
-      senderId: 'user_sora',
-      recipientId: 'user_maya',
-      body: 'Top, je termine l’export de la piste et je te fais signe tout à l’heure.',
-      deliveredAt: isoMinAgo(12),
-      read: false,
-      status: 'active',
-      createdAt: isoMinAgo(12),
-      updatedAt: isoMinAgo(12),
-    },
-    {
-      id: 'dm_4',
-      threadId: 'user_leo__user_maya',
-      senderUid: 'demo:user_leo',
-      recipientUid: 'demo:user_maya',
-      senderId: 'user_leo',
-      recipientId: 'user_maya',
-      body: 'Merci pour les retours sur mon lecteur audio ! Tu préfères quel thème de couleur ?',
-      deliveredAt: isoMinAgo(120),
-      read: false,
-      status: 'active',
-      createdAt: isoMinAgo(120),
-      updatedAt: isoMinAgo(120),
-    },
-  ];
-
-  await withDbRetry(() =>
-    db
-      .insert(dmMessages)
-      .values(seedRows)
-      .onConflictDoNothing({ target: dmMessages.id })
-  );
-
-  // Seed default presence rows for demo accounts so presence works naturally out of the box
-  await withDbRetry(() =>
-    db
-      .insert(dmPresence)
-      .values([
-        {
-          uid: 'demo:user_maya',
-          profileId: 'user_maya',
-          showLastActive: true,
-          lastActiveAt: isoMinAgo(2),
-          updatedAt: isoMinAgo(2),
-        },
-        {
-          uid: 'demo:user_leo',
-          profileId: 'user_leo',
-          showLastActive: true,
-          lastActiveAt: isoMinAgo(18),
-          updatedAt: isoMinAgo(18),
-        },
-        {
-          uid: 'demo:user_sora',
-          profileId: 'user_sora',
-          showLastActive: true,
-          lastActiveAt: isoMinAgo(1),
-          updatedAt: isoMinAgo(1),
-        },
-      ])
-      .onConflictDoNothing({ target: dmPresence.uid })
-  );
-
-  seededDmOnce = true;
-}
-
-function hydrateAttachmentUrl(att: DbDmAttachmentPayload | null | undefined): DirectMessageAttachment | undefined {
-  if (!att) return undefined;
-  const authUrl = att.attachmentId ? buildAuthorizedAttachmentUrl(att.attachmentId) : att.url;
-  if (att.kind === 'audio') {
-    return {
-      kind: 'audio',
-      url: authUrl || '',
-      durationSec: Math.max(1, Number(att.durationSec || 1)),
-      waveform: Array.isArray(att.waveform) ? att.waveform : [],
-      ...(att.mimeType ? { mimeType: att.mimeType } : {}),
-      ...(att.attachmentId ? { attachmentId: att.attachmentId } : {}),
-    };
-  }
-  if (att.kind === 'image') {
-    return {
-      kind: 'image',
-      url: authUrl || '',
-      name: att.name || 'image',
-      sizeBytes: Number(att.sizeBytes || 0),
-      ...(att.mimeType ? { mimeType: att.mimeType } : {}),
-      ...(att.attachmentId ? { attachmentId: att.attachmentId } : {}),
-    };
-  }
-  if (att.kind === 'video') {
-    return {
-      kind: 'video',
-      url: authUrl || '',
-      name: att.name || 'video',
-      sizeBytes: Number(att.sizeBytes || 0),
-      ...(att.mimeType ? { mimeType: att.mimeType } : {}),
-      ...(typeof att.durationSec === 'number' ? { durationSec: att.durationSec } : {}),
-      ...(att.attachmentId ? { attachmentId: att.attachmentId } : {}),
-    };
-  }
-  if (att.kind === 'post') {
-    return {
-      kind: 'post',
-      postId: att.postId || '',
-      authorId: att.authorId || '',
-      authorName: att.authorName || 'Membre VIBE',
-      authorUsername: att.authorUsername || 'membre.vibe',
-      communityName: att.communityName || 'VIBE',
-      excerpt: att.excerpt || '',
-      ...(att.imageUrl ? { imageUrl: att.imageUrl } : {}),
-      ...(att.createdAt ? { createdAt: att.createdAt } : {}),
-    };
-  }
-  return {
-    kind: 'document',
-    url: authUrl || '',
-    name: att.name || 'document',
-    extension: att.extension || 'FILE',
-    sizeBytes: Number(att.sizeBytes || 0),
-    ...(att.mimeType ? { mimeType: att.mimeType } : {}),
-    ...(att.attachmentId ? { attachmentId: att.attachmentId } : {}),
-  };
+export function fromSafetyUid(uid: string): string {
+  return uid.startsWith('demo:') ? uid.slice(5) : uid;
 }
 
 export function serializeDmMessageRow(row: DmMessageRow): DirectMessage {
-  const attachment = hydrateAttachmentUrl(row.attachmentJson);
+  const deliveryStatus =
+    row.deliveryStatus === 'read' || row.readAt
+      ? 'read'
+      : row.deliveryStatus === 'delivered' || row.deliveredAt
+      ? 'delivered'
+      : 'sent';
+
   return {
     id: row.id,
     threadId: row.threadId,
     senderId: row.senderId,
     recipientId: row.recipientId,
     body: row.status === 'deleted' ? '' : row.body,
-    ...(row.status === 'active' && attachment ? { attachment } : {}),
-    ...(row.status === 'active' && row.replyPreviewJson ? { replyTo: row.replyPreviewJson } : {}),
-    ...(row.status === 'active' && row.forwardedFromJson ? { forwardedFrom: row.forwardedFromJson } : {}),
+    ...(row.status === 'active' && row.attachmentJson ? { attachment: row.attachmentJson } : {}),
     ...(row.reactionsJson && Object.keys(row.reactionsJson).length > 0
       ? { reactions: row.reactionsJson }
       : {}),
-    createdAt: row.createdAt.toISOString(),
+    ...(row.replyToJson ? { replyTo: row.replyToJson } : {}),
+    ...(row.forwardedFromJson ? { forwardedFrom: row.forwardedFromJson } : {}),
+    deliveryStatus,
     ...(row.deliveredAt ? { deliveredAt: row.deliveredAt.toISOString() } : {}),
-    read: row.read,
     ...(row.readAt ? { readAt: row.readAt.toISOString() } : {}),
     ...(row.editedAt ? { editedAt: row.editedAt.toISOString() } : {}),
-    ...(row.pinnedInThread ? { pinnedInThread: true, pinnedBy: row.pinnedBy ?? undefined } : {}),
+    isPinned: row.isPinned,
+    ...(row.pinnedAt ? { pinnedAt: row.pinnedAt.toISOString() } : {}),
+    ...(row.pinnedById ? { pinnedById: row.pinnedById } : {}),
+    createdAt: row.createdAt.toISOString(),
+    read: deliveryStatus === 'read',
     status: row.status === 'deleted' ? 'deleted' : 'active',
   };
 }
 
-export async function touchUserPresenceInDb(params: {
-  uid: string;
-  profileId: string;
-  showLastActive?: boolean;
-}): Promise<{ showLastActive: boolean; lastActiveAt: string }> {
-  const now = new Date();
-  const [existing] = await withDbRetry(() =>
-    db.select().from(dmPresence).where(eq(dmPresence.uid, params.uid)).limit(1)
-  );
-  const nextShow =
-    typeof params.showLastActive === 'boolean'
-      ? params.showLastActive
-      : existing?.showLastActive ?? true;
-
-  await withDbRetry(() =>
-    db
-      .insert(dmPresence)
-      .values({
-        uid: params.uid,
-        profileId: params.profileId,
-        showLastActive: nextShow,
-        lastActiveAt: now,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: dmPresence.uid,
-        set: {
-          profileId: params.profileId,
-          showLastActive: nextShow,
-          lastActiveAt: now,
-          updatedAt: now,
-        },
-      })
-  );
-
+export function serializeDmThreadStateRow(row: DmThreadStateRow): DmThreadState {
   return {
-    showLastActive: nextShow,
-    lastActiveAt: now.toISOString(),
+    threadId: row.threadId,
+    partnerId: row.partnerId,
+    isPinned: row.isPinned,
+    ...(row.pinnedAt ? { pinnedAt: row.pinnedAt.toISOString() } : {}),
+    isMuted: row.isMuted,
+    isArchived: row.isArchived,
   };
 }
 
-export async function getMessagesSnapshotForActor(params: {
-  actorUid: string;
-  actorProfileId: string;
-  viewerAgeGroup: AgeGroup;
-  blockedUserIds: string[];
-  onlineProfileIds: Set<string>;
-  knownProfileBirthDates: Record<string, string>;
-}): Promise<{
-  messages: DirectMessage[];
-  pinnedPartnerIds: string[];
-  presenceByProfileId: Record<string, DmPresenceInfo>;
-  myShowLastActive: boolean;
-}> {
-  await ensureSeedDirectMessagesInDb();
-  const myPresence = await touchUserPresenceInDb({
-    uid: params.actorUid,
-    profileId: params.actorProfileId,
-  });
+export async function ensureDmSeeded(): Promise<void> {
+  if (!seedPromise) {
+    seedPromise = (async () => {
+      const existing = await withDbRetry(() =>
+        db.select({ count: sql<number>`count(*)::int` }).from(dmMessages)
+      );
+      if ((existing[0]?.count ?? 0) > 0) return;
 
-  // Mark any undelivered incoming messages as delivered now that this recipient is active
-  const now = new Date();
-  await withDbRetry(() =>
-    db
-      .update(dmMessages)
-      .set({ deliveredAt: now, updatedAt: now })
-      .where(
-        and(
-          eq(dmMessages.recipientId, params.actorProfileId),
-          eq(dmMessages.status, 'active'),
-          eq(dmMessages.read, false)
-        )
-      )
+      for (const msg of DEMO_SEED_STATE.directMessages) {
+        const createdAt = new Date(msg.createdAt);
+        const deliveryStatus = resolveDeliveryStatus(msg);
+        await withDbRetry(() =>
+          db
+            .insert(dmMessages)
+            .values({
+              id: msg.id,
+              threadId: msg.threadId,
+              senderId: msg.senderId,
+              recipientId: msg.recipientId,
+              body: msg.body,
+              attachmentJson: msg.attachment ?? null,
+              reactionsJson: msg.reactions ?? {},
+              replyToJson: msg.replyTo ?? null,
+              forwardedFromJson: msg.forwardedFrom ?? null,
+              deliveryStatus,
+              deliveredAt: createdAt,
+              readAt: msg.read ? createdAt : null,
+              isPinned: false,
+              status: msg.status,
+              createdAt,
+              updatedAt: createdAt,
+            })
+            .onConflictDoNothing({ target: dmMessages.id })
+        );
+      }
+
+      // Pin Maya <-> Sora conversation as initial demo showcase (removable by user)
+      await withDbRetry(() =>
+        db
+          .insert(dmThreadStates)
+          .values({
+            ownerId: 'user_maya',
+            partnerId: 'user_sora',
+            threadId: makeDmThreadId('user_maya', 'user_sora'),
+            isPinned: true,
+            pinnedAt: new Date(),
+            isMuted: false,
+            isArchived: false,
+          })
+          .onConflictDoNothing({
+            target: [dmThreadStates.ownerId, dmThreadStates.threadId],
+          })
+      );
+    })().catch((err) => {
+      seedPromise = null;
+      throw err;
+    });
+  }
+  await seedPromise;
+}
+
+export interface LoadedDmParticipant {
+  id: string;
+  uid: string;
+  displayName: string;
+  username: string;
+  avatarUrl: string;
+  birthDate: string;
+  ageGroup: '15-17' | '18-30';
+  role: 'member' | 'moderator' | 'admin';
+  isSuspended: boolean;
+  blockedUserIds: string[];
+  settings: UserSafetySettings;
+  joinedCommunityIds: string[];
+  friendIds: string[];
+}
+
+export async function loadDmParticipant(userId: string): Promise<LoadedDmParticipant | null> {
+  const uid = toSafetyUid(userId);
+  const seed = DEMO_SEED_STATE.profiles.find((p) => p.id === userId);
+
+  const [profileRows, safetyRows, blockRows, membershipRows, friendRows] = await withDbRetry(() =>
+    Promise.all([
+      db.select().from(userProfiles).where(eq(userProfiles.uid, uid)).limit(1),
+      db.select().from(userSafetySettings).where(eq(userSafetySettings.uid, uid)).limit(1),
+      db.select().from(userBlocks).where(eq(userBlocks.uid, uid)),
+      db.select().from(userCommunityMemberships).where(eq(userCommunityMemberships.uid, uid)),
+      db
+        .select()
+        .from(userFriendships)
+        .where(or(eq(userFriendships.uid, uid), eq(userFriendships.friendUid, uid))),
+    ])
   );
 
-  const [msgRows, prefRows, presenceRows] = await withDbRetry(() =>
+  const profileRow = profileRows[0];
+  if (!seed && !profileRow && !safetyRows[0]) {
+    return null;
+  }
+
+  const safetyRow = safetyRows[0];
+  const authoritativeBirthDate = DEMO_AUTHORITATIVE_BIRTHDATES[userId] || seed?.birthDate || '';
+  const birthDate = authoritativeBirthDate || safetyRow?.birthDate || '2003-01-01';
+  const { ageGroup } = getAgeGroup(birthDate);
+
+  const rawSettings: UserSafetySettings = safetyRow
+    ? {
+        profileVisibility: safetyRow.profileVisibility as ProfileVisibility,
+        dmPolicy: safetyRow.dmPolicy as DmPolicy,
+        commentPolicy: safetyRow.commentPolicy as CommentPolicy,
+        communitiesVisibility: safetyRow.communitiesVisibility as CommunitiesVisibility,
+        notifications: {
+          messages: safetyRow.notifyMessages,
+          comments: safetyRow.notifyComments,
+          quests: safetyRow.notifyQuests,
+          community: safetyRow.notifyCommunity,
+        },
+      }
+    : seed?.safetySettings
+    ? seed.safetySettings
+    : getDefaultSafetySettings(ageGroup);
+
+  const settings = clampSafetySettingsForAge(rawSettings, ageGroup);
+
+  const dbBlocked = blockRows.map((b) => fromSafetyUid(b.blockedUserId));
+  const seedBlocked = seed?.blockedUserIds ?? [];
+  const blockedUserIds = Array.from(new Set([...seedBlocked, ...dbBlocked]));
+
+  const joinedCommunityIds = Array.from(
+    new Set([
+      ...(seed?.joinedCommunityIds ?? []),
+      ...membershipRows.map((m) => m.communityId),
+    ])
+  );
+
+  const dbFriends = friendRows.map((f) =>
+    fromSafetyUid(f.uid === uid ? f.friendUid : f.uid)
+  );
+  const friendIds = Array.from(new Set([...(seed?.friendIds ?? []), ...dbFriends]));
+
+  return {
+    id: userId,
+    uid,
+    displayName: profileRow?.displayName || seed?.displayName || 'Membre VIBE',
+    username: profileRow?.username || seed?.username || 'membre.vibe',
+    avatarUrl: profileRow?.avatarUrl || seed?.avatarUrl || '',
+    birthDate,
+    ageGroup,
+    role: seed?.role ?? 'member',
+    isSuspended: Boolean(seed?.isSuspended),
+    blockedUserIds,
+    settings,
+    joinedCommunityIds,
+    friendIds,
+  };
+}
+
+function toSafetyParticipant(p: LoadedDmParticipant): SafetyAccessParticipant {
+  return {
+    id: p.id,
+    birthDate: p.birthDate,
+    isSuspended: p.isSuspended,
+    blockedUserIds: p.blockedUserIds,
+    settings: p.settings,
+  };
+}
+
+function hasOverlapCommunity(a: LoadedDmParticipant, b: LoadedDmParticipant): boolean {
+  if (a.joinedCommunityIds.length === 0 || b.joinedCommunityIds.length === 0) return false;
+  const setB = new Set(b.joinedCommunityIds);
+  return a.joinedCommunityIds.some((c) => setB.has(c));
+}
+
+function isMutualPair(a: LoadedDmParticipant, b: LoadedDmParticipant): boolean {
+  return a.friendIds.includes(b.id) || b.friendIds.includes(a.id);
+}
+
+export async function getMessagesSnapshotInDb(
+  actorId: string,
+  onlineUserIds: Set<string>
+): Promise<{
+  messages: DirectMessage[];
+  threadStates: Record<string, DmThreadState>;
+  presenceByUserId: Record<string, DmPresenceInfo>;
+}> {
+  await ensureDmSeeded();
+
+  const [messageRows, threadStateRows, presenceRows, actor] = await withDbRetry(() =>
     Promise.all([
       db
         .select()
         .from(dmMessages)
-        .where(
-          or(
-            eq(dmMessages.senderId, params.actorProfileId),
-            eq(dmMessages.recipientId, params.actorProfileId)
-          )
-        )
+        .where(or(eq(dmMessages.senderId, actorId), eq(dmMessages.recipientId, actorId)))
         .orderBy(asc(dmMessages.createdAt)),
-      db
-        .select()
-        .from(dmThreadPrefs)
-        .where(and(eq(dmThreadPrefs.uid, params.actorUid), eq(dmThreadPrefs.pinned, true))),
-      db.select().from(dmPresence),
+      db.select().from(dmThreadStates).where(eq(dmThreadStates.ownerId, actorId)),
+      db.select().from(userPresence),
+      loadDmParticipant(actorId),
     ])
   );
 
-  const presenceRowByProfileId = new Map<string, (typeof presenceRows)[number]>();
-  for (const row of presenceRows) {
-    presenceRowByProfileId.set(row.profileId, row);
+  const messages = messageRows.map(serializeDmMessageRow);
+  const threadStates: Record<string, DmThreadState> = {};
+  for (const row of threadStateRows) {
+    threadStates[row.threadId] = serializeDmThreadStateRow(row);
   }
 
-  const allProfileIds = new Set<string>([
-    ...Object.keys(DEMO_AUTHORITATIVE_BIRTHDATES),
-    ...Object.keys(params.knownProfileBirthDates),
-    ...presenceRows.map((r) => r.profileId),
-  ]);
+  const presenceDbMap = new Map(presenceRows.map((p) => [p.userId, p.lastActiveAt.toISOString()]));
+  const partnerIds = new Set<string>(DEMO_SEED_STATE.profiles.map((p) => p.id));
+  for (const msg of messages) {
+    partnerIds.add(msg.senderId === actorId ? msg.recipientId : msg.senderId);
+  }
+  partnerIds.delete(actorId);
 
-  const presenceByProfileId: Record<string, DmPresenceInfo> = {};
-  for (const targetId of allProfileIds) {
-    const row = presenceRowByProfileId.get(targetId);
-    const birthDate =
-      params.knownProfileBirthDates[targetId] ||
-      DEMO_AUTHORITATIVE_BIRTHDATES[targetId] ||
-      '';
-    const targetAgeGroup = birthDate ? getAgeGroup(birthDate).ageGroup : params.viewerAgeGroup;
-    const isOnline = params.onlineProfileIds.has(targetId);
-    const showLastActive = row?.showLastActive ?? true;
-    const lastActiveAt = row?.lastActiveAt?.toISOString() ?? null;
-
-    presenceByProfileId[targetId] = sanitizePresenceForViewer({
-      viewerId: params.actorProfileId,
-      viewerAgeGroup: params.viewerAgeGroup,
-      targetId,
-      targetAgeGroup,
-      targetShowLastActive: showLastActive,
-      isBlocked: params.blockedUserIds.includes(targetId),
-      isOnline,
-      lastActiveAt,
-    });
+  const presenceByUserId: Record<string, DmPresenceInfo> = {};
+  if (actor) {
+    const actorSafety = toSafetyParticipant(actor);
+    await Promise.all(
+      Array.from(partnerIds).map(async (partnerId) => {
+        const partner = await loadDmParticipant(partnerId);
+        if (!partner) {
+          presenceByUserId[partnerId] = {
+            userId: partnerId,
+            isOnline: false,
+            lastActiveAt: null,
+            canSeeLastActive: false,
+          };
+          return;
+        }
+        const decision = evaluateSafetyAccess({
+          action: 'view_profile',
+          actor: actorSafety,
+          target: toSafetyParticipant(partner),
+          hasSharedCommunity: hasOverlapCommunity(actor, partner),
+          isMutualFriend: isMutualPair(actor, partner),
+        });
+        if (!decision.allowed) {
+          presenceByUserId[partnerId] = {
+            userId: partnerId,
+            isOnline: false,
+            lastActiveAt: null,
+            canSeeLastActive: false,
+          };
+          return;
+        }
+        const lastActiveAt = presenceDbMap.get(partnerId) ?? null;
+        presenceByUserId[partnerId] = {
+          userId: partnerId,
+          isOnline: onlineUserIds.has(partnerId),
+          lastActiveAt,
+          canSeeLastActive: true,
+        };
+      })
+    );
   }
 
-  return {
-    messages: msgRows.map(serializeDmMessageRow),
-    pinnedPartnerIds: prefRows.map((p) => p.partnerId),
-    presenceByProfileId,
-    myShowLastActive: myPresence.showLastActive,
-  };
+  return { messages, threadStates, presenceByUserId };
 }
 
-export async function createDirectMessageInDb(params: {
-  id: string;
-  senderUid: string;
-  recipientUid: string;
-  senderId: string;
-  recipientId: string;
-  body: string;
-  attachment?: DbDmAttachmentPayload | null;
-  replyTo?: DbDmReplyPreviewPayload | null;
-  forwardedFrom?: DbDmForwardMetaPayload | null;
-  isRecipientOnline: boolean;
-}): Promise<{ ok: true; message: DirectMessage } | { ok: false; error: string }> {
-  const trimmed = params.body.trim().slice(0, 500);
-  if (!trimmed && !params.attachment) {
-    return { ok: false, error: 'Message text or attachment required.' };
-  }
-  if (trimmed && !sanitizeUserText(trimmed).safe) {
-    return { ok: false, error: 'Message contains restricted contact details.' };
+export async function canUsersSendDmInDb(
+  actorId: string,
+  recipientId: string
+): Promise<
+  | { ok: true; actor: LoadedDmParticipant; recipient: LoadedDmParticipant }
+  | { ok: false; statusCode: number; errorKey: string; error: string }
+> {
+  if (!actorId || !recipientId || actorId === recipientId) {
+    return {
+      ok: false,
+      statusCode: 400,
+      errorKey: 'dmNotAllowed',
+      error: 'Invalid direct message recipient.',
+    };
   }
 
-  const threadId = makeDmThreadId(params.senderId, params.recipientId);
+  const [actor, recipient] = await Promise.all([
+    loadDmParticipant(actorId),
+    loadDmParticipant(recipientId),
+  ]);
+
+  if (!actor || !recipient) {
+    return {
+      ok: false,
+      statusCode: 404,
+      errorKey: 'dmNotAllowed',
+      error: 'Recipient profile not found.',
+    };
+  }
+
+  const decision = evaluateSafetyAccess({
+    action: 'send_dm',
+    actor: toSafetyParticipant(actor),
+    target: toSafetyParticipant(recipient),
+    hasSharedCommunity: hasOverlapCommunity(actor, recipient),
+    isMutualFriend: isMutualPair(actor, recipient),
+  });
+
+  if (!decision.allowed) {
+    return {
+      ok: false,
+      statusCode: 403,
+      errorKey: decision.reason === 'user_blocked' ? 'userBlocked' : 'dmNotAllowed',
+      error: 'Direct messages are restricted by privacy or safety settings.',
+    };
+  }
+
+  return { ok: true, actor, recipient };
+}
+
+export async function sendDirectMessageInDb(input: {
+  id?: string;
+  actorId: string;
+  recipientId: string;
+  body: string;
+  attachment?: DirectMessageAttachment;
+  replyToId?: string;
+  forwardedFromMessageId?: string;
+  recipientOnline?: boolean;
+}): Promise<
+  | { ok: true; message: DirectMessage }
+  | { ok: false; statusCode: number; errorKey: string; error: string }
+> {
+  await ensureDmSeeded();
+
+  if (input.attachment && !validateDirectMessageAttachment(input.attachment)) {
+    return {
+      ok: false,
+      statusCode: 400,
+      errorKey: 'unsupportedFileType',
+      error: 'Invalid or unsupported attachment.',
+    };
+  }
+
+  const bodyCheck = validateDirectMessageBody(input.body, Boolean(input.attachment));
+  if (!bodyCheck.ok) {
+    return {
+      ok: false,
+      statusCode: 400,
+      errorKey: bodyCheck.errorKey,
+      error:
+        bodyCheck.errorKey === 'unsafeContactInfo'
+          ? 'External contact details are blocked for safety.'
+          : 'Message text or attachment is required.',
+    };
+  }
+
+  const perm = await canUsersSendDmInDb(input.actorId, input.recipientId);
+  if (!perm.ok) return perm;
+
+  const threadId = makeDmThreadId(input.actorId, input.recipientId);
+  let replyToJson: DirectMessageReplySnapshot | null = null;
+  if (input.replyToId) {
+    const [targetRow] = await withDbRetry(() =>
+      db.select().from(dmMessages).where(eq(dmMessages.id, input.replyToId!)).limit(1)
+    );
+    if (targetRow && targetRow.threadId === threadId) {
+      const targetSender = await loadDmParticipant(targetRow.senderId);
+      replyToJson = buildReplySnapshot(
+        serializeDmMessageRow(targetRow),
+        targetSender?.displayName || 'Membre VIBE',
+        'fr'
+      );
+    }
+  }
+
+  let forwardedFromJson: DirectMessageForwardMeta | null = null;
+  if (input.forwardedFromMessageId) {
+    const [origRow] = await withDbRetry(() =>
+      db
+        .select()
+        .from(dmMessages)
+        .where(eq(dmMessages.id, input.forwardedFromMessageId!))
+        .limit(1)
+    );
+    if (
+      origRow &&
+      (origRow.senderId === input.actorId || origRow.recipientId === input.actorId)
+    ) {
+      const origSender = await loadDmParticipant(origRow.senderId);
+      forwardedFromJson = {
+        messageId: origRow.id,
+        originalSenderName: origSender?.displayName || 'Membre VIBE',
+      };
+    }
+  }
+
   const now = new Date();
+  const deliveryStatus = input.recipientOnline ? 'delivered' : 'sent';
+  const id = input.id && /^[a-zA-Z0-9_-]{3,80}$/.test(input.id) ? input.id : makeId('dm');
+
   const [inserted] = await withDbRetry(() =>
     db
       .insert(dmMessages)
       .values({
-        id: params.id,
+        id,
         threadId,
-        senderUid: params.senderUid,
-        recipientUid: params.recipientUid,
-        senderId: params.senderId,
-        recipientId: params.recipientId,
-        body: trimmed,
-        attachmentJson: params.attachment ?? null,
-        replyPreviewJson: params.replyTo ?? null,
-        forwardedFromJson: params.forwardedFrom ?? null,
+        senderId: input.actorId,
+        recipientId: input.recipientId,
+        body: bodyCheck.sanitizedBody,
+        attachmentJson: input.attachment ?? null,
         reactionsJson: {},
-        deliveredAt: params.isRecipientOnline ? now : null,
-        read: false,
-        pinnedInThread: false,
+        replyToJson,
+        forwardedFromJson,
+        deliveryStatus,
+        deliveredAt: input.recipientOnline ? now : null,
+        readAt: null,
+        editedAt: null,
+        isPinned: false,
         status: 'active',
         createdAt: now,
         updatedAt: now,
@@ -427,285 +515,365 @@ export async function createDirectMessageInDb(params: {
   return { ok: true, message: serializeDmMessageRow(inserted) };
 }
 
-export async function editDirectMessageInDb(params: {
-  messageId: string;
-  actorId: string;
-  body: string;
-}): Promise<{ ok: true; message: DirectMessage } | { ok: false; status: number; error: string }> {
-  await ensureSeedDirectMessagesInDb();
-  const trimmed = params.body.trim().slice(0, 500);
-  if (!trimmed) {
-    return { ok: false, status: 400, error: 'Message body cannot be empty.' };
+export async function editDirectMessageInDb(
+  actorId: string,
+  messageId: string,
+  newBody: string
+): Promise<
+  | { ok: true; message: DirectMessage }
+  | { ok: false; statusCode: number; errorKey: string; error: string }
+> {
+  await ensureDmSeeded();
+  const [existing] = await withDbRetry(() =>
+    db.select().from(dmMessages).where(eq(dmMessages.id, messageId)).limit(1)
+  );
+  if (!existing || existing.status !== 'active') {
+    return { ok: false, statusCode: 404, errorKey: 'notFound', error: 'Message not found.' };
   }
-  if (!sanitizeUserText(trimmed).safe) {
-    return { ok: false, status: 400, error: 'Message contains restricted contact details.' };
+  if (existing.senderId !== actorId) {
+    return { ok: false, statusCode: 403, errorKey: 'forbidden', error: 'Cannot edit another user message.' };
   }
 
-  const [existing] = await withDbRetry(() =>
-    db.select().from(dmMessages).where(eq(dmMessages.id, params.messageId)).limit(1)
-  );
-  if (!existing) {
-    return { ok: false, status: 404, error: 'Message not found.' };
-  }
-  if (existing.senderId !== params.actorId || existing.status !== 'active') {
-    return { ok: false, status: 403, error: 'Cannot edit this message.' };
+  const bodyCheck = validateDirectMessageBody(newBody, Boolean(existing.attachmentJson));
+  if (!bodyCheck.ok) {
+    return {
+      ok: false,
+      statusCode: 400,
+      errorKey: bodyCheck.errorKey,
+      error:
+        bodyCheck.errorKey === 'unsafeContactInfo'
+          ? 'External contact details are blocked for safety.'
+          : 'Message text cannot be empty.',
+    };
   }
 
   const now = new Date();
-  const [updated] = await withDbRetry(() =>
-    db
-      .update(dmMessages)
-      .set({ body: trimmed, editedAt: now, updatedAt: now })
-      .where(eq(dmMessages.id, params.messageId))
-      .returning()
-  );
-
-  return { ok: true, message: serializeDmMessageRow(updated) };
-}
-
-export async function deleteDirectMessageInDb(params: {
-  messageId: string;
-  actorId: string;
-}): Promise<{ ok: true; message: DirectMessage } | { ok: false; status: number; error: string }> {
-  await ensureSeedDirectMessagesInDb();
-  const [existing] = await withDbRetry(() =>
-    db.select().from(dmMessages).where(eq(dmMessages.id, params.messageId)).limit(1)
-  );
-  if (!existing) {
-    return { ok: false, status: 404, error: 'Message not found.' };
-  }
-  if (existing.senderId !== params.actorId) {
-    return { ok: false, status: 403, error: 'Cannot delete this message.' };
-  }
-
-  const now = new Date();
-  const [updated] = await withDbRetry(() =>
-    db
-      .update(dmMessages)
-      .set({ status: 'deleted', body: '', pinnedInThread: false, updatedAt: now })
-      .where(eq(dmMessages.id, params.messageId))
-      .returning()
-  );
-
-  return { ok: true, message: serializeDmMessageRow(updated) };
-}
-
-export async function toggleDirectMessageReactionInDb(params: {
-  messageId: string;
-  actorId: string;
-  emoji: string;
-}): Promise<{ ok: true; message: DirectMessage } | { ok: false; status: number; error: string }> {
-  await ensureSeedDirectMessagesInDb();
-  const cleanEmoji = params.emoji.trim().slice(0, 16);
-  if (!cleanEmoji) {
-    return { ok: false, status: 400, error: 'Emoji required.' };
-  }
-
-  const [existing] = await withDbRetry(() =>
-    db.select().from(dmMessages).where(eq(dmMessages.id, params.messageId)).limit(1)
-  );
-  if (!existing || existing.status !== 'active') {
-    return { ok: false, status: 404, error: 'Message not found.' };
-  }
-  if (existing.senderId !== params.actorId && existing.recipientId !== params.actorId) {
-    return { ok: false, status: 403, error: 'Forbidden.' };
-  }
-
-  const nextReactions = toggleMessageReactionMap(
-    existing.reactionsJson,
-    cleanEmoji,
-    params.actorId
-  );
-
-  const [updated] = await withDbRetry(() =>
-    db
-      .update(dmMessages)
-      .set({ reactionsJson: nextReactions, updatedAt: new Date() })
-      .where(eq(dmMessages.id, params.messageId))
-      .returning()
-  );
-
-  return { ok: true, message: serializeDmMessageRow(updated) };
-}
-
-export async function togglePinDirectMessageInDb(params: {
-  messageId: string;
-  actorId: string;
-}): Promise<{ ok: true; message: DirectMessage } | { ok: false; status: number; error: string }> {
-  await ensureSeedDirectMessagesInDb();
-  const [existing] = await withDbRetry(() =>
-    db.select().from(dmMessages).where(eq(dmMessages.id, params.messageId)).limit(1)
-  );
-  if (!existing || existing.status !== 'active') {
-    return { ok: false, status: 404, error: 'Message not found.' };
-  }
-  if (existing.senderId !== params.actorId && existing.recipientId !== params.actorId) {
-    return { ok: false, status: 403, error: 'Forbidden.' };
-  }
-
-  const nextPinned = !existing.pinnedInThread;
   const [updated] = await withDbRetry(() =>
     db
       .update(dmMessages)
       .set({
-        pinnedInThread: nextPinned,
-        pinnedBy: nextPinned ? params.actorId : null,
-        updatedAt: new Date(),
+        body: bodyCheck.sanitizedBody,
+        editedAt: now,
+        updatedAt: now,
       })
-      .where(eq(dmMessages.id, params.messageId))
+      .where(eq(dmMessages.id, messageId))
       .returning()
   );
 
   return { ok: true, message: serializeDmMessageRow(updated) };
 }
 
-export async function markThreadReadInDb(params: {
-  actorId: string;
-  partnerId: string;
-}): Promise<{ updatedIds: string[]; readAt: string }> {
-  await ensureSeedDirectMessagesInDb();
-  const now = new Date();
-  const unreadRows = await withDbRetry(() =>
-    db
-      .select({ id: dmMessages.id })
-      .from(dmMessages)
-      .where(
-        and(
-          eq(dmMessages.senderId, params.partnerId),
-          eq(dmMessages.recipientId, params.actorId),
-          eq(dmMessages.status, 'active'),
-          eq(dmMessages.read, false)
-        )
-      )
+export async function deleteDirectMessageInDb(
+  actorId: string,
+  messageId: string
+): Promise<
+  | { ok: true; message: DirectMessage }
+  | { ok: false; statusCode: number; errorKey: string; error: string }
+> {
+  await ensureDmSeeded();
+  const [existing] = await withDbRetry(() =>
+    db.select().from(dmMessages).where(eq(dmMessages.id, messageId)).limit(1)
   );
-
-  if (unreadRows.length === 0) {
-    return { updatedIds: [], readAt: now.toISOString() };
+  if (!existing) {
+    return { ok: false, statusCode: 404, errorKey: 'notFound', error: 'Message not found.' };
+  }
+  if (existing.senderId !== actorId) {
+    return { ok: false, statusCode: 403, errorKey: 'forbidden', error: 'Cannot delete another user message.' };
+  }
+  if (existing.status === 'deleted') {
+    return { ok: true, message: serializeDmMessageRow(existing) };
   }
 
-  const ids = unreadRows.map((r) => r.id);
-  await withDbRetry(() =>
+  const now = new Date();
+  const [updated] = await withDbRetry(() =>
     db
       .update(dmMessages)
-      .set({ read: true, readAt: now, deliveredAt: now, updatedAt: now })
-      .where(inArray(dmMessages.id, ids))
+      .set({
+        status: 'deleted',
+        isPinned: false,
+        pinnedAt: null,
+        pinnedById: null,
+        updatedAt: now,
+      })
+      .where(eq(dmMessages.id, messageId))
+      .returning()
   );
 
-  return { updatedIds: ids, readAt: now.toISOString() };
+  return { ok: true, message: serializeDmMessageRow(updated) };
 }
 
-export async function togglePinConversationInDb(params: {
-  uid: string;
-  partnerId: string;
-}): Promise<{ pinned: boolean; pinnedPartnerIds: string[] }> {
+export async function toggleDirectMessageReactionInDb(
+  actorId: string,
+  messageId: string,
+  emoji: string
+): Promise<
+  | { ok: true; message: DirectMessage }
+  | { ok: false; statusCode: number; errorKey: string; error: string }
+> {
+  await ensureDmSeeded();
+  const cleanEmoji = emoji.trim().slice(0, 16);
+  if (!cleanEmoji) {
+    return { ok: false, statusCode: 400, errorKey: 'invalidEmoji', error: 'Emoji is required.' };
+  }
+
+  const [existing] = await withDbRetry(() =>
+    db.select().from(dmMessages).where(eq(dmMessages.id, messageId)).limit(1)
+  );
+  if (!existing || existing.status !== 'active') {
+    return { ok: false, statusCode: 404, errorKey: 'notFound', error: 'Message not found.' };
+  }
+  if (existing.senderId !== actorId && existing.recipientId !== actorId) {
+    return { ok: false, statusCode: 403, errorKey: 'forbidden', error: 'Not a thread participant.' };
+  }
+
+  const nextReactions = toggleMessageReactionMap(existing.reactionsJson ?? {}, cleanEmoji, actorId);
+  const [updated] = await withDbRetry(() =>
+    db
+      .update(dmMessages)
+      .set({
+        reactionsJson: nextReactions,
+        updatedAt: new Date(),
+      })
+      .where(eq(dmMessages.id, messageId))
+      .returning()
+  );
+
+  return { ok: true, message: serializeDmMessageRow(updated) };
+}
+
+export async function togglePinDirectMessageInDb(
+  actorId: string,
+  messageId: string
+): Promise<
+  | { ok: true; message: DirectMessage }
+  | { ok: false; statusCode: number; errorKey: string; error: string }
+> {
+  await ensureDmSeeded();
+  const [existing] = await withDbRetry(() =>
+    db.select().from(dmMessages).where(eq(dmMessages.id, messageId)).limit(1)
+  );
+  if (!existing || existing.status !== 'active') {
+    return { ok: false, statusCode: 404, errorKey: 'notFound', error: 'Message not found.' };
+  }
+  if (existing.senderId !== actorId && existing.recipientId !== actorId) {
+    return { ok: false, statusCode: 403, errorKey: 'forbidden', error: 'Not a thread participant.' };
+  }
+
+  const nextPinned = !existing.isPinned;
+  if (nextPinned) {
+    const pinnedRows = await withDbRetry(() =>
+      db
+        .select({ id: dmMessages.id })
+        .from(dmMessages)
+        .where(
+          and(
+            eq(dmMessages.threadId, existing.threadId),
+            eq(dmMessages.isPinned, true),
+            eq(dmMessages.status, 'active')
+          )
+        )
+    );
+    if (pinnedRows.length >= MAX_PINNED_MESSAGES_PER_THREAD) {
+      return {
+        ok: false,
+        statusCode: 400,
+        errorKey: 'pinLimitReached',
+        error: 'Maximum pinned messages limit reached for this conversation.',
+      };
+    }
+  }
+
+  const now = new Date();
+  const [updated] = await withDbRetry(() =>
+    db
+      .update(dmMessages)
+      .set({
+        isPinned: nextPinned,
+        pinnedAt: nextPinned ? now : null,
+        pinnedById: nextPinned ? actorId : null,
+        updatedAt: now,
+      })
+      .where(eq(dmMessages.id, messageId))
+      .returning()
+  );
+
+  return { ok: true, message: serializeDmMessageRow(updated) };
+}
+
+export async function markDmThreadReadInDb(
+  actorId: string,
+  partnerId: string
+): Promise<{ threadId: string; messageIds: string[]; readAt: string }> {
+  await ensureDmSeeded();
+  const threadId = makeDmThreadId(actorId, partnerId);
+  const now = new Date();
+
+  const updatedRows = await withDbRetry(() =>
+    db
+      .update(dmMessages)
+      .set({
+        deliveryStatus: 'read',
+        deliveredAt: sql`COALESCE(${dmMessages.deliveredAt}, ${now})`,
+        readAt: now,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(dmMessages.threadId, threadId),
+          eq(dmMessages.senderId, partnerId),
+          eq(dmMessages.recipientId, actorId),
+          eq(dmMessages.status, 'active'),
+          or(isNull(dmMessages.readAt), sql`${dmMessages.deliveryStatus} <> 'read'`)
+        )
+      )
+      .returning({ id: dmMessages.id })
+  );
+
+  return {
+    threadId,
+    messageIds: updatedRows.map((r) => r.id),
+    readAt: now.toISOString(),
+  };
+}
+
+export async function markIncomingMessagesDeliveredInDb(actorId: string): Promise<
+  Array<{ id: string; threadId: string; senderId: string; deliveredAt: string }>
+> {
+  await ensureDmSeeded();
+  const now = new Date();
+  const rows = await withDbRetry(() =>
+    db
+      .update(dmMessages)
+      .set({
+        deliveryStatus: 'delivered',
+        deliveredAt: now,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(dmMessages.recipientId, actorId),
+          eq(dmMessages.status, 'active'),
+          eq(dmMessages.deliveryStatus, 'sent')
+        )
+      )
+      .returning({
+        id: dmMessages.id,
+        threadId: dmMessages.threadId,
+        senderId: dmMessages.senderId,
+      })
+  );
+
+  return rows.map((r) => ({
+    ...r,
+    deliveredAt: now.toISOString(),
+  }));
+}
+
+export async function updateDmThreadSettingsInDb(
+  actorId: string,
+  partnerId: string,
+  patch: { isPinned?: boolean; isMuted?: boolean; isArchived?: boolean }
+): Promise<DmThreadState> {
+  await ensureDmSeeded();
+  const threadId = makeDmThreadId(actorId, partnerId);
   const [existing] = await withDbRetry(() =>
     db
       .select()
-      .from(dmThreadPrefs)
-      .where(and(eq(dmThreadPrefs.uid, params.uid), eq(dmThreadPrefs.partnerId, params.partnerId)))
+      .from(dmThreadStates)
+      .where(and(eq(dmThreadStates.ownerId, actorId), eq(dmThreadStates.threadId, threadId)))
       .limit(1)
   );
 
-  const nextPinned = !(existing?.pinned ?? false);
   const now = new Date();
-  await withDbRetry(() =>
+  const nextPinned = patch.isPinned ?? existing?.isPinned ?? false;
+  const nextMuted = patch.isMuted ?? existing?.isMuted ?? false;
+  const nextArchived = patch.isArchived ?? existing?.isArchived ?? false;
+  const nextPinnedAt =
+    patch.isPinned === true
+      ? now
+      : patch.isPinned === false
+      ? null
+      : existing?.pinnedAt ?? null;
+
+  const [saved] = await withDbRetry(() =>
     db
-      .insert(dmThreadPrefs)
+      .insert(dmThreadStates)
       .values({
-        uid: params.uid,
-        partnerId: params.partnerId,
-        pinned: nextPinned,
+        ownerId: actorId,
+        partnerId,
+        threadId,
+        isPinned: nextPinned,
+        pinnedAt: nextPinnedAt,
+        isMuted: nextMuted,
+        isArchived: nextArchived,
         updatedAt: now,
       })
       .onConflictDoUpdate({
-        target: [dmThreadPrefs.uid, dmThreadPrefs.partnerId],
-        set: { pinned: nextPinned, updatedAt: now },
+        target: [dmThreadStates.ownerId, dmThreadStates.threadId],
+        set: {
+          partnerId,
+          isPinned: nextPinned,
+          pinnedAt: nextPinnedAt,
+          isMuted: nextMuted,
+          isArchived: nextArchived,
+          updatedAt: now,
+        },
+      })
+      .returning()
+  );
+
+  return serializeDmThreadStateRow(saved);
+}
+
+export async function touchUserPresenceInDb(userId: string): Promise<string> {
+  const now = new Date();
+  await withDbRetry(() =>
+    db
+      .insert(userPresence)
+      .values({
+        userId,
+        lastActiveAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: userPresence.userId,
+        set: {
+          lastActiveAt: now,
+          updatedAt: now,
+        },
+      })
+  );
+  return now.toISOString();
+}
+
+export async function getVisiblePartnerIdsForPresence(
+  actorId: string,
+  candidateIds: string[]
+): Promise<string[]> {
+  if (candidateIds.length === 0) return [];
+  const actor = await loadDmParticipant(actorId);
+  if (!actor) return [];
+  const actorSafety = toSafetyParticipant(actor);
+  const visible: string[] = [];
+
+  await Promise.all(
+    candidateIds
+      .filter((id) => id !== actorId)
+      .map(async (partnerId) => {
+        const partner = await loadDmParticipant(partnerId);
+        if (!partner) return;
+        const decision = evaluateSafetyAccess({
+          action: 'view_profile',
+          actor: toSafetyParticipant(partner),
+          target: actorSafety,
+          hasSharedCommunity: hasOverlapCommunity(partner, actor),
+          isMutualFriend: isMutualPair(partner, actor),
+        });
+        if (decision.allowed) {
+          visible.push(partnerId);
+        }
       })
   );
 
-  const allPinned = await withDbRetry(() =>
-    db
-      .select({ partnerId: dmThreadPrefs.partnerId })
-      .from(dmThreadPrefs)
-      .where(and(eq(dmThreadPrefs.uid, params.uid), eq(dmThreadPrefs.pinned, true)))
-  );
-
-  return {
-    pinned: nextPinned,
-    pinnedPartnerIds: allPinned.map((r) => r.partnerId),
-  };
-}
-
-export async function saveDmAttachmentInDb(params: {
-  uploaderUid: string;
-  senderId: string;
-  recipientId: string;
-  kind: 'image' | 'video' | 'document' | 'audio';
-  mimeType: string;
-  fileName: string;
-  buffer: Buffer;
-}): Promise<
-  | {
-      ok: true;
-      attachmentId: string;
-      url: string;
-      mimeType: string;
-      fileName: string;
-      sizeBytes: number;
-    }
-  | { ok: false; status: number; code: string; error: string }
-> {
-  const validation = validateAttachmentFileMeta({
-    kind: params.kind,
-    mimeType: params.mimeType,
-    fileName: params.fileName,
-    sizeBytes: params.buffer.length,
-  });
-  if (!validation.ok) {
-    return {
-      ok: false,
-      status: validation.code === 'file_too_large' ? 413 : 400,
-      code: validation.code,
-      error: `Attachment rejected: ${validation.code}`,
-    };
-  }
-
-  const attachmentId = `att_${crypto.randomUUID()}`;
-  const threadId = makeDmThreadId(params.senderId, params.recipientId);
-  await withDbRetry(() =>
-    db.insert(dmAttachments).values({
-      id: attachmentId,
-      uploaderUid: params.uploaderUid,
-      threadId,
-      kind: params.kind,
-      mimeType: validation.cleanMime,
-      fileName: validation.cleanName,
-      sizeBytes: params.buffer.length,
-      dataBase64: params.buffer.toString('base64'),
-    })
-  );
-
-  return {
-    ok: true,
-    attachmentId,
-    url: buildAuthorizedAttachmentUrl(attachmentId),
-    mimeType: validation.cleanMime,
-    fileName: validation.cleanName,
-    sizeBytes: params.buffer.length,
-  };
-}
-
-export async function getDmAttachmentForServing(attachmentId: string) {
-  const [row] = await withDbRetry(() =>
-    db.select().from(dmAttachments).where(eq(dmAttachments.id, attachmentId)).limit(1)
-  );
-  if (!row) return null;
-  return {
-    id: row.id,
-    kind: row.kind,
-    mimeType: row.mimeType,
-    fileName: row.fileName,
-    sizeBytes: row.sizeBytes,
-    buffer: Buffer.from(row.dataBase64, 'base64'),
-  };
+  return visible;
 }

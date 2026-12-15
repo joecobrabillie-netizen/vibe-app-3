@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { MessageSquare, Plus } from 'lucide-react';
+import { Globe, MessageSquare, Moon, Plus, Sun } from 'lucide-react';
 import { useVibe } from '../../context/VibeContext';
 import { useCanHover } from '../../hooks/useCanHover';
 import { SPRING_ORGANIC } from '../ui/MotionPrimitives';
@@ -18,6 +18,10 @@ export function TopNav() {
     contextDrawerOpen,
     openContextDrawer,
     t,
+    locale,
+    toggleLocale,
+    theme,
+    toggleTheme,
     localize,
     unreadDmCount,
     centralizedProgression,
@@ -62,8 +66,37 @@ export function TopNav() {
           </span>
         </motion.button>
 
-        {/* Right: Direct Messages, Create CTA & User Level Summary */}
-        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        {/* Right: Theme, Language, Direct Messages, Create CTA & User Level Summary */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? t.controls.lightMode : t.controls.darkMode}
+            className="hidden lg:inline-flex min-h-[38px] px-3 py-1.5 rounded-xl border-2 border-[#14141F] dark:border-white/20 bg-[#14141F] text-white dark:bg-white dark:text-[#14141F] text-xs font-bold items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation active:scale-95 transition-transform duration-100"
+          >
+            {theme === 'dark' ? (
+              <>
+                <Sun className="w-3.5 h-3.5 text-[#F59E0B]" aria-hidden="true" />
+                <span>{t.controls.lightMode}</span>
+              </>
+            ) : (
+              <>
+                <Moon className="w-3.5 h-3.5 text-[#DCD0FF]" aria-hidden="true" />
+                <span>{t.controls.darkMode}</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleLocale}
+            aria-label={`${t.controls.language}: ${locale.toUpperCase()}`}
+            className="hidden lg:inline-flex min-h-[38px] px-2.5 py-1.5 rounded-xl border-2 border-[#14141F]/20 dark:border-white/15 bg-white/80 dark:bg-[#1C1A32] text-[#14141F] dark:text-slate-200 hover:border-[#14141F] text-xs font-bold items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation active:scale-95 transition-transform duration-100"
+          >
+            <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="font-mono uppercase">{locale}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setActivePillar('messages')}

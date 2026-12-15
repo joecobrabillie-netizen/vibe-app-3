@@ -33,9 +33,9 @@ export function RightContextRail({ onNavigate }: { onNavigate?: () => void } = {
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   return (
-    <aside data-testid="right-context-rail" className="space-y-4 min-w-0 w-full">
-      {/* Top Right Utility Controls Row (Theme + Language) */}
-      <div className="flex flex-wrap items-center justify-end gap-2">
+    <aside className="space-y-4">
+      {/* Top Right Utility Controls Row (Theme + Language for mobile drawer; desktop uses TopNav) */}
+      <div className="flex lg:hidden items-center justify-end gap-2">
         <button
           type="button"
           onClick={toggleTheme}
@@ -67,7 +67,7 @@ export function RightContextRail({ onNavigate }: { onNavigate?: () => void } = {
       </div>
 
       {/* Active Account & Demo Switcher Card */}
-      <section className="vibe-card rounded-2xl p-4 space-y-4 min-w-0">
+      <section className="vibe-card rounded-2xl p-4 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-display text-xs font-extrabold tracking-wide text-[#14141F] dark:text-slate-200">
             {isCloudConnected ? t.controls.cloudAccount : t.controls.demoAccount}
@@ -128,8 +128,8 @@ export function RightContextRail({ onNavigate }: { onNavigate?: () => void } = {
           </div>
         </motion.div>
 
-        {/* Official Rank Progress Bar + Persisted Points VIBE Summary */}
-        <div className="space-y-2.5">
+        {/* Official Rank Progress Bar + Points VIBE Balance */}
+        <div className="space-y-2">
           <div className="flex items-center justify-between text-xs font-bold gap-2">
             <span className="truncate">{localize(rankStatus.currentRank.label)}</span>
             <span className="font-mono tabular-nums shrink-0">
@@ -144,11 +144,9 @@ export function RightContextRail({ onNavigate }: { onNavigate?: () => void } = {
               transition={SPRING_ORGANIC}
             />
           </div>
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-[#14141F]/15 dark:border-white/15 bg-[#FAF7F2] dark:bg-[#16142A] px-3 py-1.5 text-xs">
-            <span className="font-semibold text-slate-600 dark:text-slate-300 truncate">
-              {t.sidequest.vibePointsLabel}
-            </span>
-            <span className="inline-flex items-center gap-1.5 font-mono font-extrabold tabular-nums text-[#14141F] dark:text-white shrink-0">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[#14141F]/15 dark:border-white/15 bg-[#FAF7F2] dark:bg-[#121024] px-3 py-1.5 text-xs font-bold">
+            <span className="text-slate-700 dark:text-slate-300">{t.profile.statsVibePoints}</span>
+            <span className="inline-flex items-center gap-1.5 font-mono tabular-nums text-[#14141F] dark:text-[#FDE68A]">
               <span>{vibePoints.toLocaleString(locale === 'fr' ? 'fr-FR' : 'en-US')}</span>
               <span
                 aria-hidden="true"

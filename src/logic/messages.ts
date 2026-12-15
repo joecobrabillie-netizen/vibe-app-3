@@ -1,473 +1,474 @@
 import type {
-  AgeGroup,
-  Community,
   DirectMessage,
   DirectMessageAttachment,
-  DirectMessageForwardMeta,
-  DirectMessageReplyPreview,
+  DirectMessageDeliveryStatus,
+  DirectMessageReplySnapshot,
   DmPresenceInfo,
   Locale,
-  Post,
   Profile,
 } from '../types/vibe.ts';
+import {
+  canReceiveDirectMessage,
+  hasSharedCommunity,
+  MAX_DM_BODY_LENGTH,
+  sanitizeUserText,
+} from './vibeRules.ts';
+import { evaluateSafetyAccess } from './safetyPolicy.ts';
 import { getAttachmentPreviewLabel } from './chatMedia.ts';
-import { makeDmThreadId, sanitizeUserText } from './vibeRules.ts';
 
 export type ConversationFilterTab = 'all' | 'unread' | 'online';
 
-export const DM_MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
-export const DM_MAX_AUDIO_BYTES = 15 * 1024 * 1024; // 15 MB
-export const DM_MAX_DOCUMENT_BYTES = 15 * 1024 * 1024; // 15 MB
-export const DM_MAX_VIDEO_BYTES = 20 * 1024 * 1024; // 20 MB
+export const MAX_DM_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_DM_VIDEO_BYTES = 25 * 1024 * 1024; // 25 MB
+export const MAX_DM_DOC_BYTES = 15 * 1024 * 1024; // 15 MB
+export const MAX_DM_AUDIO_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_PINNED_MESSAGES_PER_THREAD = 10;
+export const VOICE_PLAYBACK_SPEEDS = [1, 1.5, 2] as const;
+export type VoicePlaybackSpeed = (typeof VOICE_PLAYBACK_SPEEDS)[number];
 
-const FORBIDDEN_EXTENSIONS = new Set([
-  'svg',
-  'html',
-  'htm',
-  'xhtml',
-  'js',
-  'mjs',
-  'cjs',
-  'ts',
-  'jsx',
-  'tsx',
-  'exe',
-  'bat',
-  'cmd',
-  'sh',
-  'php',
-  'py',
-  'rb',
-  'pl',
-]);
-
-const ALLOWED_IMAGE_MIMES = new Set([
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-  'image/avif',
-]);
-
-const ALLOWED_VIDEO_MIMES = new Set([
-  'video/mp4',
-  'video/webm',
-  'video/quicktime',
-  'video/ogg',
-]);
-
-const ALLOWED_AUDIO_MIMES = new Set([
+const SAFE_IMAGE_MIME = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif']);
+const SAFE_VIDEO_MIME = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+const SAFE_AUDIO_MIME = new Set([
   'audio/webm',
+  'audio/webm;codecs=opus',
+  'audio/ogg',
   'audio/mp4',
   'audio/aac',
   'audio/mpeg',
-  'audio/ogg',
   'audio/wav',
 ]);
-
-const ALLOWED_DOCUMENT_MIMES = new Set([
+const SAFE_DOC_MIME = new Set([
   'application/pdf',
   'text/plain',
   'text/csv',
+  'application/zip',
+  'application/x-zip-compressed',
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'application/vnd.ms-powerpoint',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  'application/zip',
-  'application/x-zip-compressed',
-  'application/json',
-  'application/octet-stream',
 ]);
 
-const ALLOWED_DOCUMENT_EXTENSIONS = new Set([
-  'pdf',
-  'txt',
-  'csv',
-  'doc',
-  'docx',
-  'xls',
-  'xlsx',
-  'ppt',
-  'pptx',
-  'zip',
-  'json',
-  'md',
+const FORBIDDEN_DOC_EXTENSIONS = new Set([
+  'SVG',
+  'HTML',
+  'HTM',
+  'JS',
+  'MJS',
+  'CJS',
+  'JSX',
+  'TSX',
+  'SH',
+  'BASH',
+  'EXE',
+  'BAT',
+  'CMD',
+  'PS1',
+  'MSI',
+  'DLL',
+  'PHP',
+  'JSP',
 ]);
 
-export type AttachmentValidationErrorCode =
-  | 'unsupported_type'
-  | 'forbidden_extension'
-  | 'file_too_large'
-  | 'empty_file';
-
-export function getExtensionLower(fileName: string): string {
-  const clean = fileName.trim();
-  const dotIdx = clean.lastIndexOf('.');
-  if (dotIdx <= 0 || dotIdx === clean.length - 1) return '';
-  return clean.slice(dotIdx + 1).toLowerCase().replace(/[^a-z0-9]/g, '');
+export function cycleVoicePlaybackSpeed(current: VoicePlaybackSpeed): VoicePlaybackSpeed {
+  const idx = VOICE_PLAYBACK_SPEEDS.indexOf(current);
+  return VOICE_PLAYBACK_SPEEDS[(idx + 1) % VOICE_PLAYBACK_SPEEDS.length];
 }
 
-export function normalizeBaseMime(mimeType: string): string {
-  return mimeType.trim().toLowerCase().split(';')[0].trim();
+export function isSafeMediaUrl(url: string, kind: DirectMessageAttachment['kind']): boolean {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/api/messages/media/')) return true;
+  if (trimmed.startsWith('/src/assets/')) return true;
+  if (trimmed.startsWith('blob:')) return true;
+
+  if (kind === 'image') {
+    return /^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(trimmed);
+  }
+  if (kind === 'video') {
+    return /^data:video\/(mp4|webm|quicktime);base64,/i.test(trimmed);
+  }
+  if (kind === 'audio') {
+    return /^data:audio\/(webm|ogg|mp4|aac|mpeg|wav)(;codecs=opus)?;base64,/i.test(trimmed);
+  }
+  if (kind === 'document') {
+    return /^data:(application\/pdf|text\/plain|application\/zip|application\/vnd\.openxmlformats-officedocument\.[a-z.]+|application\/msword);base64,/i.test(
+      trimmed
+    );
+  }
+  return false;
 }
 
-export function validateAttachmentFileMeta(input: {
+export function validateAttachmentUploadMeta(input: {
   kind: 'image' | 'video' | 'document' | 'audio';
-  mimeType: string;
+  mimeType?: string;
   fileName: string;
   sizeBytes: number;
-}): { ok: true; cleanMime: string; cleanName: string } | { ok: false; code: AttachmentValidationErrorCode; maxBytes?: number } {
-  const cleanName = input.fileName.trim().slice(0, 140) || 'fichier';
-  const ext = getExtensionLower(cleanName);
-  const baseMime = normalizeBaseMime(input.mimeType || '');
+}): { ok: true } | { ok: false; errorKey: 'unsupportedFileType' | 'fileTooLarge' } {
+  const { kind, mimeType = '', fileName, sizeBytes } = input;
+  const lowerMime = mimeType.trim().toLowerCase().split(';')[0];
+  const extMatch = fileName.trim().match(/\.([a-zA-Z0-9]{1,10})$/);
+  const extUpper = extMatch ? extMatch[1].toUpperCase() : '';
 
-  if (!Number.isFinite(input.sizeBytes) || input.sizeBytes <= 0) {
-    return { ok: false, code: 'empty_file' };
+  if (FORBIDDEN_DOC_EXTENSIONS.has(extUpper)) {
+    return { ok: false, errorKey: 'unsupportedFileType' };
   }
 
-  if (ext && FORBIDDEN_EXTENSIONS.has(ext)) {
-    return { ok: false, code: 'forbidden_extension' };
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
+    return { ok: false, errorKey: 'unsupportedFileType' };
   }
 
-  if (baseMime === 'image/svg+xml' || baseMime === 'text/html' || baseMime.includes('javascript')) {
-    return { ok: false, code: 'forbidden_extension' };
-  }
-
-  if (input.kind === 'image') {
-    if (input.sizeBytes > DM_MAX_IMAGE_BYTES) {
-      return { ok: false, code: 'file_too_large', maxBytes: DM_MAX_IMAGE_BYTES };
+  if (kind === 'image') {
+    if (sizeBytes > MAX_DM_IMAGE_BYTES) return { ok: false, errorKey: 'fileTooLarge' };
+    if (lowerMime && !SAFE_IMAGE_MIME.has(lowerMime)) {
+      return { ok: false, errorKey: 'unsupportedFileType' };
     }
-    if (!ALLOWED_IMAGE_MIMES.has(baseMime)) {
-      return { ok: false, code: 'unsupported_type' };
+    if (!lowerMime && !['JPG', 'JPEG', 'PNG', 'WEBP', 'GIF'].includes(extUpper)) {
+      return { ok: false, errorKey: 'unsupportedFileType' };
     }
-    return { ok: true, cleanMime: baseMime, cleanName };
+    return { ok: true };
   }
 
-  if (input.kind === 'video') {
-    if (input.sizeBytes > DM_MAX_VIDEO_BYTES) {
-      return { ok: false, code: 'file_too_large', maxBytes: DM_MAX_VIDEO_BYTES };
+  if (kind === 'video') {
+    if (sizeBytes > MAX_DM_VIDEO_BYTES) return { ok: false, errorKey: 'fileTooLarge' };
+    if (lowerMime && !SAFE_VIDEO_MIME.has(lowerMime)) {
+      return { ok: false, errorKey: 'unsupportedFileType' };
     }
-    if (!ALLOWED_VIDEO_MIMES.has(baseMime)) {
-      return { ok: false, code: 'unsupported_type' };
+    if (!lowerMime && !['MP4', 'WEBM', 'MOV'].includes(extUpper)) {
+      return { ok: false, errorKey: 'unsupportedFileType' };
     }
-    return { ok: true, cleanMime: baseMime, cleanName };
+    return { ok: true };
   }
 
-  if (input.kind === 'audio') {
-    if (input.sizeBytes > DM_MAX_AUDIO_BYTES) {
-      return { ok: false, code: 'file_too_large', maxBytes: DM_MAX_AUDIO_BYTES };
+  if (kind === 'audio') {
+    if (sizeBytes > MAX_DM_AUDIO_BYTES) return { ok: false, errorKey: 'fileTooLarge' };
+    if (lowerMime && !SAFE_AUDIO_MIME.has(lowerMime) && !SAFE_AUDIO_MIME.has(mimeType.toLowerCase())) {
+      return { ok: false, errorKey: 'unsupportedFileType' };
     }
-    if (baseMime && !ALLOWED_AUDIO_MIMES.has(baseMime)) {
-      return { ok: false, code: 'unsupported_type' };
-    }
-    return { ok: true, cleanMime: baseMime || 'audio/webm', cleanName };
+    return { ok: true };
   }
 
-  // Document validation: allow safe document MIMEs AND require safe extension when octet-stream
-  if (input.sizeBytes > DM_MAX_DOCUMENT_BYTES) {
-    return { ok: false, code: 'file_too_large', maxBytes: DM_MAX_DOCUMENT_BYTES };
+  // Document
+  if (sizeBytes > MAX_DM_DOC_BYTES) return { ok: false, errorKey: 'fileTooLarge' };
+  if (lowerMime && !SAFE_DOC_MIME.has(lowerMime)) {
+    return { ok: false, errorKey: 'unsupportedFileType' };
   }
-  const mimeAllowed = baseMime ? ALLOWED_DOCUMENT_MIMES.has(baseMime) : false;
-  const extAllowed = ext ? ALLOWED_DOCUMENT_EXTENSIONS.has(ext) : false;
-  if (!mimeAllowed && !extAllowed) {
-    return { ok: false, code: 'unsupported_type' };
-  }
-  if (baseMime === 'application/octet-stream' && !extAllowed) {
-    return { ok: false, code: 'unsupported_type' };
-  }
-  return {
-    ok: true,
-    cleanMime: baseMime || 'application/octet-stream',
-    cleanName,
-  };
+  return { ok: true };
 }
 
-export function formatMessageExcerpt(
-  message: Pick<DirectMessage, 'body' | 'attachment' | 'status'>,
-  locale: Locale
-): string {
-  if (message.status === 'deleted') {
-    return locale === 'fr' ? 'Message supprimé' : 'Message deleted';
-  }
-  const trimmed = message.body.trim();
-  if (trimmed) {
-    return trimmed.length > 110 ? `${trimmed.slice(0, 107)}…` : trimmed;
-  }
-  if (message.attachment) {
-    return getAttachmentPreviewLabel(message.attachment, locale);
-  }
-  return '';
-}
-
-export function buildReplyPreview(
-  message: DirectMessage,
-  senderName: string,
-  locale: Locale
-): DirectMessageReplyPreview {
-  return {
-    messageId: message.id,
-    senderId: message.senderId,
-    senderName: senderName.trim() || 'Membre VIBE',
-    excerpt: formatMessageExcerpt(message, locale),
-    ...(message.attachment ? { attachmentKind: message.attachment.kind } : {}),
-  };
-}
-
-export function buildForwardMeta(
-  message: DirectMessage,
-  originalSenderName: string
-): DirectMessageForwardMeta {
-  return {
-    originalMessageId: message.id,
-    originalSenderName:
-      message.forwardedFrom?.originalSenderName || originalSenderName.trim() || 'Membre VIBE',
-  };
-}
-
-export function buildPostAttachment(
-  post: Post,
-  author: Profile | undefined,
-  community: Community | undefined,
-  locale: Locale
-): DirectMessageAttachment {
-  const rawContent =
-    typeof post.content === 'string'
-      ? post.content
-      : post.content[locale] || post.content.fr || post.content.en;
-  const cleanExcerpt = rawContent.trim().slice(0, 180);
-  const communityName = community
-    ? community.name[locale] || community.name.fr || community.name.en
-    : 'VIBE';
-  return {
-    kind: 'post',
-    postId: post.id,
-    authorId: post.authorId,
-    authorName: author?.displayName || 'Membre VIBE',
-    authorUsername: author?.username || 'vibe.member',
-    communityName,
-    excerpt: cleanExcerpt,
-    ...(post.imageUrl ? { imageUrl: post.imageUrl } : {}),
-    createdAt: post.createdAt,
-  };
-}
-
-export function getMessageDeliveryState(
-  message: Pick<DirectMessage, 'read' | 'readAt' | 'deliveredAt'>,
-  partnerOnline: boolean
-): 'sent' | 'delivered' | 'read' {
-  if (message.read || message.readAt) return 'read';
-  if (message.deliveredAt || partnerOnline) return 'delivered';
-  return 'sent';
-}
-
-export function canEditDirectMessage(
-  message: Pick<DirectMessage, 'status' | 'senderId'>,
-  actorId: string
-): boolean {
-  return message.status === 'active' && message.senderId === actorId;
-}
-
-export function validateEditedMessageBody(
-  body: string
+export function validateDirectMessageBody(
+  body: string,
+  hasAttachment: boolean
 ): { ok: true; sanitizedBody: string } | { ok: false; errorKey: 'requiredText' | 'unsafeContactInfo' } {
-  const trimmed = body.trim().slice(0, 500);
-  if (!trimmed) {
+  const trimmed = body.trim().slice(0, MAX_DM_BODY_LENGTH);
+  if (!trimmed && !hasAttachment) {
     return { ok: false, errorKey: 'requiredText' };
   }
-  if (!sanitizeUserText(trimmed).safe) {
+  if (trimmed && !sanitizeUserText(trimmed).safe) {
     return { ok: false, errorKey: 'unsafeContactInfo' };
   }
   return { ok: true, sanitizedBody: trimmed };
 }
 
-export interface ConversationRowInput {
-  partner: Profile;
-  isAllowed: boolean;
-  isPinned: boolean;
-  isOnline: boolean;
-  lastMessage: DirectMessage | null;
-  unreadCount: number;
-}
-
-export function filterAndSortConversations<T extends ConversationRowInput>(
-  rows: T[],
-  options: {
-    searchQuery: string;
-    filterTab: ConversationFilterTab;
-    locale: Locale;
-  }
-): T[] {
-  const q = options.searchQuery.trim().toLowerCase();
-  const filtered = rows.filter((row) => {
-    if (options.filterTab === 'unread' && row.unreadCount === 0) {
-      return false;
-    }
-    if (options.filterTab === 'online' && !row.isOnline) {
-      return false;
-    }
-    if (!q) return true;
-    const preview = row.lastMessage ? formatMessageExcerpt(row.lastMessage, options.locale).toLowerCase() : '';
+export function validateDirectMessageAttachment(
+  attachment: DirectMessageAttachment | undefined
+): boolean {
+  if (!attachment) return true;
+  if (attachment.kind === 'vibe_post') {
     return (
-      row.partner.displayName.toLowerCase().includes(q) ||
-      row.partner.username.toLowerCase().includes(q) ||
-      preview.includes(q)
+      typeof attachment.postId === 'string' &&
+      attachment.postId.trim().length > 0 &&
+      typeof attachment.authorName === 'string' &&
+      typeof attachment.excerpt === 'string'
     );
-  });
-
-  return [...filtered].sort((a, b) => {
-    if (a.isPinned !== b.isPinned) {
-      return a.isPinned ? -1 : 1;
-    }
-    const aTime = a.lastMessage ? Date.parse(a.lastMessage.createdAt) : 0;
-    const bTime = b.lastMessage ? Date.parse(b.lastMessage.createdAt) : 0;
-    if (aTime !== bTime) return bTime - aTime;
-    if (a.isAllowed !== b.isAllowed) return a.isAllowed ? -1 : 1;
-    return a.partner.displayName.localeCompare(b.partner.displayName);
-  });
+  }
+  if (!isSafeMediaUrl(attachment.url, attachment.kind)) {
+    return false;
+  }
+  if (attachment.kind === 'audio') {
+    return (
+      Number.isFinite(attachment.durationSec) &&
+      attachment.durationSec >= 1 &&
+      attachment.durationSec <= 600 &&
+      Array.isArray(attachment.waveform)
+    );
+  }
+  if (attachment.kind === 'image') {
+    return (
+      typeof attachment.name === 'string' &&
+      attachment.sizeBytes > 0 &&
+      attachment.sizeBytes <= MAX_DM_IMAGE_BYTES
+    );
+  }
+  if (attachment.kind === 'video') {
+    return (
+      typeof attachment.name === 'string' &&
+      attachment.sizeBytes > 0 &&
+      attachment.sizeBytes <= MAX_DM_VIDEO_BYTES
+    );
+  }
+  if (attachment.kind === 'document') {
+    const extUpper = (attachment.extension || '').toUpperCase();
+    return (
+      !FORBIDDEN_DOC_EXTENSIONS.has(extUpper) &&
+      typeof attachment.name === 'string' &&
+      attachment.sizeBytes > 0 &&
+      attachment.sizeBytes <= MAX_DM_DOC_BYTES
+    );
+  }
+  return false;
 }
 
-export type ThreadTimelineItem =
-  | { type: 'date'; key: string; label: string }
-  | { type: 'message'; message: DirectMessage };
-
-function toUtcDayKey(iso: string): string {
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return 'unknown';
-  return new Date(ms).toISOString().slice(0, 10);
+export function resolveDeliveryStatus(message: DirectMessage): DirectMessageDeliveryStatus {
+  if (message.read || message.deliveryStatus === 'read') return 'read';
+  if (message.deliveryStatus === 'delivered' || Boolean(message.deliveredAt)) return 'delivered';
+  return 'sent';
 }
 
-export function formatDateDividerLabel(
+export function canEditDirectMessage(message: DirectMessage, actorId: string): boolean {
+  if (message.status !== 'active') return false;
+  if (message.senderId !== actorId) return false;
+  // Voice/media-only messages without body can add/edit text caption, or text messages can edit body
+  return true;
+}
+
+export function buildReplySnapshot(
+  message: DirectMessage,
+  senderName: string,
+  locale: Locale
+): DirectMessageReplySnapshot {
+  const excerpt =
+    message.status === 'deleted'
+      ? locale === 'fr'
+        ? 'Message supprimé'
+        : 'Message deleted'
+      : message.body.trim()
+      ? message.body.trim().slice(0, 120)
+      : message.attachment
+      ? getAttachmentPreviewLabel(message.attachment, locale)
+      : '';
+
+  return {
+    messageId: message.id,
+    senderId: message.senderId,
+    senderName,
+    excerpt,
+    ...(message.attachment ? { attachmentKind: message.attachment.kind } : {}),
+  };
+}
+
+export function getLocalDayKey(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'unknown';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function formatDaySeparatorLabel(
   iso: string,
   locale: Locale,
   now: Date = new Date()
 ): string {
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return '';
-  const d = new Date(ms);
-  const todayKey = now.toISOString().slice(0, 10);
-  const yesterday = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
-  const dayKey = d.toISOString().slice(0, 10);
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
 
-  if (dayKey === todayKey) {
+  const todayKey = getLocalDayKey(now.toISOString());
+  const yesterdayDate = new Date(now.getTime() - 86_400_000);
+  const yesterdayKey = getLocalDayKey(yesterdayDate.toISOString());
+  const targetKey = getLocalDayKey(date.toISOString());
+
+  if (targetKey === todayKey) {
     return locale === 'fr' ? 'Aujourd’hui' : 'Today';
   }
-  if (dayKey === yesterday) {
+  if (targetKey === yesterdayKey) {
     return locale === 'fr' ? 'Hier' : 'Yesterday';
   }
+
   return new Intl.DateTimeFormat(locale === 'fr' ? 'fr-FR' : 'en-US', {
+    weekday: 'short',
     day: 'numeric',
-    month: 'long',
-    year: d.getUTCFullYear() !== now.getUTCFullYear() ? 'numeric' : undefined,
-  }).format(d);
+    month: 'short',
+    ...(date.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}),
+  }).format(date);
 }
+
+export function formatMessageClock(iso: string, locale: Locale): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat(locale === 'fr' ? 'fr-FR' : 'en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+}
+
+export type ThreadTimelineItem =
+  | { kind: 'date'; key: string; label: string }
+  | { kind: 'message'; key: string; message: DirectMessage };
 
 export function groupMessagesWithDateSeparators(
   messages: DirectMessage[],
   locale: Locale,
   now: Date = new Date()
 ): ThreadTimelineItem[] {
+  const sorted = [...messages].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   const result: ThreadTimelineItem[] = [];
   let lastDayKey = '';
-  for (const message of messages) {
-    const dayKey = toUtcDayKey(message.createdAt);
+
+  for (const msg of sorted) {
+    const dayKey = getLocalDayKey(msg.createdAt);
     if (dayKey !== lastDayKey) {
       lastDayKey = dayKey;
       result.push({
-        type: 'date',
-        key: `sep_${dayKey}`,
-        label: formatDateDividerLabel(message.createdAt, locale, now),
+        kind: 'date',
+        key: `date_${dayKey}`,
+        label: formatDaySeparatorLabel(msg.createdAt, locale, now),
       });
     }
-    result.push({ type: 'message', message });
+    result.push({
+      kind: 'message',
+      key: msg.id,
+      message: msg,
+    });
   }
+
   return result;
 }
 
-/**
- * Enforces privacy & Minor Shield rules before exposing presence or last activity.
- */
-export function sanitizePresenceForViewer(params: {
-  viewerId: string;
-  viewerAgeGroup: AgeGroup;
-  targetId: string;
-  targetAgeGroup: AgeGroup;
-  targetShowLastActive: boolean;
-  isBlocked: boolean;
-  isOnline: boolean;
-  lastActiveAt: string | null;
-}): DmPresenceInfo {
-  if (params.viewerId === params.targetId) {
-    return {
-      profileId: params.targetId,
-      isOnline: true,
-      lastActiveAt: params.lastActiveAt,
-      showPresence: params.targetShowLastActive,
-    };
-  }
-  // Never expose presence across minor/adult shield, blocked users, or when user opts out
+export function canViewPartnerPresence(
+  viewer: Profile,
+  partner: Profile
+): boolean {
+  if (viewer.id === partner.id) return true;
   if (
-    params.isBlocked ||
-    params.viewerAgeGroup !== params.targetAgeGroup ||
-    !params.targetShowLastActive
+    viewer.blockedUserIds.includes(partner.id) ||
+    partner.blockedUserIds.includes(viewer.id)
   ) {
+    return false;
+  }
+  const decision = evaluateSafetyAccess({
+    action: 'view_profile',
+    actor: {
+      id: viewer.id,
+      birthDate: viewer.birthDate,
+      isSuspended: viewer.isSuspended,
+      blockedUserIds: viewer.blockedUserIds,
+      settings: viewer.safetySettings,
+      dmPolicy: viewer.dmPolicy,
+    },
+    target: {
+      id: partner.id,
+      birthDate: partner.birthDate,
+      isSuspended: partner.isSuspended,
+      blockedUserIds: partner.blockedUserIds,
+      settings: partner.safetySettings,
+      dmPolicy: partner.dmPolicy,
+    },
+    hasSharedCommunity: hasSharedCommunity(viewer, partner),
+    isMutualFriend:
+      partner.friendIds.includes(viewer.id) || viewer.friendIds.includes(partner.id),
+  });
+  return decision.allowed;
+}
+
+export function resolveVisiblePartnerPresence(
+  viewer: Profile,
+  partner: Profile,
+  rawPresence?: DmPresenceInfo | null
+): DmPresenceInfo {
+  const canSee = canViewPartnerPresence(viewer, partner);
+  if (!canSee || !rawPresence) {
     return {
-      profileId: params.targetId,
+      userId: partner.id,
       isOnline: false,
       lastActiveAt: null,
-      showPresence: false,
+      canSeeLastActive: false,
     };
   }
-
   return {
-    profileId: params.targetId,
-    isOnline: params.isOnline,
-    lastActiveAt: params.lastActiveAt,
-    showPresence: true,
+    userId: partner.id,
+    isOnline: Boolean(rawPresence.isOnline),
+    lastActiveAt: rawPresence.canSeeLastActive ? rawPresence.lastActiveAt ?? null : null,
+    canSeeLastActive: Boolean(rawPresence.canSeeLastActive),
   };
 }
 
-export function formatLastActiveLabel(
-  presence: DmPresenceInfo | undefined,
-  locale: Locale,
-  now: Date = new Date()
-): string | null {
-  if (!presence || !presence.showPresence) return null;
-  if (presence.isOnline) {
-    return locale === 'fr' ? 'En ligne maintenant' : 'Online now';
-  }
-  if (!presence.lastActiveAt) {
-    return locale === 'fr' ? 'Hors ligne' : 'Offline';
-  }
-  const ms = Date.parse(presence.lastActiveAt);
-  if (Number.isNaN(ms)) return null;
-  const diffMin = Math.max(1, Math.round((now.getTime() - ms) / 60_000));
-  if (diffMin < 60) {
-    return locale === 'fr'
-      ? `Actif il y a ${diffMin} min`
-      : `Active ${diffMin}m ago`;
-  }
-  const diffHours = Math.round(diffMin / 60);
-  if (diffHours < 24) {
-    return locale === 'fr'
-      ? `Actif il y a ${diffHours} h`
-      : `Active ${diffHours}h ago`;
-  }
-  const diffDays = Math.round(diffHours / 24);
-  return locale === 'fr'
-    ? `Actif il y a ${diffDays} j`
-    : `Active ${diffDays}d ago`;
+export interface ThreadSummaryItem {
+  partner: Profile;
+  threadId: string;
+  lastMessage: DirectMessage | null;
+  unreadCount: number;
+  allowed: boolean;
+  isMinor: boolean;
+  isPinned: boolean;
+  isMuted: boolean;
+  isOnline: boolean;
+  lastTimestamp: number;
 }
 
-export function getThreadMessagesSorted(
-  messages: DirectMessage[],
-  userA: string,
-  userB: string
-): DirectMessage[] {
-  const threadId = makeDmThreadId(userA, userB);
-  return messages
-    .filter((m) => m.threadId === threadId)
-    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+export interface ThreadSummary {
+  partnerId: string;
+  partnerAgeGroup: '15-17' | '18-30';
+  presence: DmPresenceInfo;
+  isPinned: boolean;
+  isMuted: boolean;
+  lastMessage: DirectMessage | null;
+  previewText: string;
+  unreadCount: number;
+}
+
+export function filterAndSortThreadSummaries<T extends ThreadSummaryItem>(
+  summaries: T[],
+  options: {
+    query: string;
+    filter: ConversationFilterTab;
+  }
+): T[] {
+  const q = options.query.trim().toLowerCase();
+
+  return summaries
+    .filter((item) => {
+      if (options.filter === 'unread' && item.unreadCount <= 0) return false;
+      if (options.filter === 'online' && !item.isOnline) return false;
+      if (!q) return true;
+      const bodyMatch =
+        item.lastMessage && item.lastMessage.status === 'active'
+          ? item.lastMessage.body.toLowerCase().includes(q)
+          : false;
+      return (
+        item.partner.displayName.toLowerCase().includes(q) ||
+        item.partner.username.toLowerCase().includes(q) ||
+        item.partner.city.toLowerCase().includes(q) ||
+        bodyMatch
+      );
+    })
+    .sort((a, b) => {
+      if (a.isPinned !== b.isPinned) {
+        return a.isPinned ? -1 : 1;
+      }
+      if (b.lastTimestamp !== a.lastTimestamp) {
+        return b.lastTimestamp - a.lastTimestamp;
+      }
+      return a.partner.displayName.localeCompare(b.partner.displayName);
+    });
+}
+
+export function canForwardMessageToPartner(
+  sender: Profile,
+  targetPartner: Profile,
+  message: DirectMessage,
+  now: Date = new Date()
+): boolean {
+  if (message.status !== 'active') return false;
+  if (!message.body.trim() && !message.attachment) return false;
+  return canReceiveDirectMessage(
+    sender,
+    targetPartner,
+    hasSharedCommunity(sender, targetPartner),
+    now
+  );
 }

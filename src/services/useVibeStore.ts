@@ -21,7 +21,7 @@ import {
   DirectMessage,
   DirectMessageAttachment,
   DirectMessageForwardMeta,
-  DirectMessageReplyPreview,
+  DirectMessageReplySnapshot,
   DiscussionCategory,
   PostAttachments,
   Profile,
@@ -113,6 +113,10 @@ export function useVibeStore() {
         window.localStorage.removeItem(legacyKey);
       }
     }
+  }, []);
+
+  const grantDemoXp = useCallback((amount: number) => {
+    dispatch({ type: 'GRANT_DEMO_XP', amount });
   }, []);
 
   // --- SIDEQUEST ACTIONS ---
@@ -403,10 +407,8 @@ export function useVibeStore() {
       body: string,
       id?: string,
       attachment?: DirectMessageAttachment,
-      options?: {
-        replyTo?: DirectMessageReplyPreview;
-        forwardedFrom?: DirectMessageForwardMeta;
-      }
+      replyTo?: DirectMessageReplySnapshot,
+      forwardedFrom?: DirectMessageForwardMeta
     ): { ok: boolean; errorKey?: 'unsafeContactInfo' | 'dmNotAllowed' | 'requiredText' } => {
       const trimmed = body.trim().slice(0, MAX_DM_BODY_LENGTH);
       if (!trimmed && !attachment) {
@@ -433,43 +435,39 @@ export function useVibeStore() {
         recipientId,
         body: trimmed,
         attachment,
-        replyTo: options?.replyTo,
-        forwardedFrom: options?.forwardedFrom,
+        replyTo,
+        forwardedFrom,
       });
       return { ok: true };
     },
     [state.profiles, currentUser]
   );
 
+  const markDmThreadRead = useCallback((partnerId: string, readAt?: string) => {
+    dispatch({ type: 'MARK_DM_THREAD_READ', partnerId, readAt });
+  }, []);
+
   const editDirectMessage = useCallback(
     (
       messageId: string,
       body: string
-    ): { ok: boolean; errorKey?: 'unsafeContactInfo' | 'requiredText' | 'notAllowed' } => {
-      const trimmed = body.trim().slice(0, MAX_DM_BODY_LENGTH);
-      if (!trimmed) {
-        return { ok: false, errorKey: 'requiredText' };
-      }
-      if (!sanitizeUserText(trimmed).safe) {
-        return { ok: false, errorKey: 'unsafeContactInfo' };
-      }
+    ): { ok: boolean; errorKey?: 'unsafeContactInfo' | 'requiredText' } => {
       const target = state.directMessages.find((m) => m.id === messageId);
       if (!target || target.senderId !== currentUser.id || target.status !== 'active') {
-        return { ok: false, errorKey: 'notAllowed' };
+        return { ok: false };
+      }
+      const trimmed = body.trim().slice(0, MAX_DM_BODY_LENGTH);
+      if (!trimmed && !target.attachment) {
+        return { ok: false, errorKey: 'requiredText' };
+      }
+      if (trimmed && !sanitizeUserText(trimmed).safe) {
+        return { ok: false, errorKey: 'unsafeContactInfo' };
       }
       dispatch({ type: 'EDIT_DIRECT_MESSAGE', messageId, body: trimmed });
       return { ok: true };
     },
     [state.directMessages, currentUser.id]
   );
-
-  const markDmThreadRead = useCallback((partnerId: string, readAt?: string) => {
-    dispatch({ type: 'MARK_DM_THREAD_READ', partnerId, readAt });
-  }, []);
-
-  const markDmDelivered = useCallback((partnerId: string, deliveredAt?: string) => {
-    dispatch({ type: 'MARK_DM_DELIVERED', partnerId, deliveredAt });
-  }, []);
 
   const deleteDirectMessage = useCallback((messageId: string) => {
     dispatch({ type: 'DELETE_DIRECT_MESSAGE', messageId });
@@ -480,23 +478,24 @@ export function useVibeStore() {
   }, []);
 
   const togglePinDirectMessage = useCallback((messageId: string) => {
-    dispatch({ type: 'TOGGLE_PIN_DM', messageId });
+    dispatch({ type: 'TOGGLE_PIN_DIRECT_MESSAGE', messageId });
   }, []);
 
-  const togglePinConversation = useCallback((partnerId: string) => {
-    dispatch({ type: 'TOGGLE_PIN_CONVERSATION', partnerId });
+  const upsertDirectMessage = useCallback((message: DirectMessage) => {
+    dispatch({ type: 'UPSERT_DIRECT_MESSAGE', message });
   }, []);
 
-  const upsertServerDirectMessage = useCallback((message: DirectMessage) => {
-    dispatch({ type: 'UPSERT_SERVER_DM', message });
+  const hydrateMessagesSnapshot = useCallback((actorId: string, messages: DirectMessage[]) => {
+    dispatch({ type: 'HYDRATE_MESSAGES_SNAPSHOT', actorId, messages });
   }, []);
 
-  const hydrateDirectMessages = useCallback(
-    (messages: DirectMessage[], pinnedPartnerIds?: string[]) => {
-      dispatch({ type: 'HYDRATE_DIRECT_MESSAGES', messages, pinnedPartnerIds });
-    },
-    []
-  );
+  const markDmMessagesDelivered = useCallback((messageIds: string[], deliveredAt: string) => {
+    dispatch({ type: 'MARK_DM_MESSAGES_DELIVERED', messageIds, deliveredAt });
+  }, []);
+
+  const markDmMessagesReadByIds = useCallback((messageIds: string[], readAt: string) => {
+    dispatch({ type: 'MARK_DM_MESSAGES_READ_BY_IDS', messageIds, readAt });
+  }, []);
 
   return {
     state,
@@ -506,6 +505,7 @@ export function useVibeStore() {
     mergeCloudSnapshot,
     registerProfile,
     resetDemoData,
+    grantDemoXp,
     joinQuest,
     advanceQuestStep,
     completeQuest,
@@ -537,14 +537,14 @@ export function useVibeStore() {
     markNotificationsRead,
     hydrateDbNotifications,
     sendDirectMessage,
-    editDirectMessage,
     markDmThreadRead,
-    markDmDelivered,
+    editDirectMessage,
     deleteDirectMessage,
     toggleDirectMessageReaction,
     togglePinDirectMessage,
-    togglePinConversation,
-    upsertServerDirectMessage,
-    hydrateDirectMessages,
+    upsertDirectMessage,
+    hydrateMessagesSnapshot,
+    markDmMessagesDelivered,
+    markDmMessagesReadByIds,
   };
 }

@@ -18,13 +18,30 @@ import {
   getAgeGroup,
   getDayKey,
   hasSharedCommunity,
+  makeDmThreadId,
   makeId,
   normalizeRankThresholds,
-  POST_XP_REWARD,
   type RankThresholdsMap,
   type RankTier,
 } from '../logic/vibeRules';
 import { getAttachmentCloudFallbackBody } from '../logic/chatMedia';
+import { canForwardMessageToPartner } from '../logic/messages';
+import {
+  deleteDirectMessageInDbApi,
+  editDirectMessageInDbApi,
+  fetchMessagesSnapshotFromDb,
+  markDmThreadReadInDbApi,
+  sendDirectMessageToDb,
+  toggleDmPinInDbApi,
+  toggleDmReactionInDbApi,
+  updateDmThreadSettingsInDbApi,
+  uploadDmMediaToServer,
+  type UploadedMediaResult,
+} from '../services/messagesApi';
+import {
+  useMessagesRealtime,
+  type DmRealtimeStatus,
+} from '../hooks/useMessagesRealtime';
 import {
   validateProfileCustomizationDraft,
   type ProfileCustomizationDraft,
@@ -32,6 +49,7 @@ import {
 } from '../logic/profileCustomization';
 import {
   buildCentralizedProgressionView,
+  evaluateProgressionBadges,
   type CentralizedProgressionView,
   type CompletedQuestEntry,
   type VibePointHistoryEntry,
@@ -148,6 +166,10 @@ import {
 } from '../services/vibeFirestore';
 import {
   DirectMessageAttachment,
+  DirectMessageForwardMeta,
+  DirectMessageReplySnapshot,
+  DmPresenceInfo,
+  DmThreadState,
   Locale,
   LocalizedText,
   PillarId,
@@ -207,9 +229,7 @@ export interface VibeContextValue {
   unreadDmCount: number;
   completedQuestsCount: number;
   userPostsCount: number;
-  vibePoints: number;
   xpHistory: XpHistoryEntry[];
-  vibePointsHistory: VibePointHistoryEntry[];
   completedQuestsHistory: CompletedQuestEntry[];
   unlockedBadgesMap: Record<string, string>;
   centralizedProgression: CentralizedProgressionView;
@@ -266,6 +286,7 @@ export interface VibeContextValue {
 
   switchDemoProfile: (profileId: string) => void;
   resetDemoData: () => void;
+  grantDemoXp: (amount: number) => void;
   vibeurCelebrationOpen: boolean;
   dismissVibeurCelebration: () => void;
   joinQuest: (questId: string) => Promise<{ ok: boolean }>;
@@ -370,14 +391,44 @@ export interface VibeContextValue {
   ) => void;
   toggleArchiveQuest: (questId: string) => void;
   markNotificationsRead: () => void;
+  dmThreadStates: Record<string, DmThreadState>;
+  dmPresenceByUserId: Record<string, DmPresenceInfo>;
+  dmTypingByPartnerId: Record<string, boolean>;
+  dmRealtimeStatus: DmRealtimeStatus;
+  activeDmPartnerId: string | null;
+  setActiveDmPartnerId: (partnerId: string | null) => void;
   sendDirectMessage: (
     recipientId: string,
     body: string,
-    attachment?: DirectMessageAttachment
+    attachment?: DirectMessageAttachment,
+    options?: {
+      replyTo?: DirectMessageReplySnapshot;
+      forwardedFrom?: DirectMessageForwardMeta;
+    }
   ) => { ok: boolean; errorKey?: 'unsafeContactInfo' | 'dmNotAllowed' | 'requiredText' };
+  editDirectMessage: (
+    messageId: string,
+    body: string
+  ) => { ok: boolean; errorKey?: 'unsafeContactInfo' | 'requiredText' };
   markDmThreadRead: (partnerId: string) => void;
   deleteDirectMessage: (messageId: string) => void;
   toggleDirectMessageReaction: (messageId: string, emoji: string) => void;
+  togglePinDirectMessage: (messageId: string) => void;
+  forwardDirectMessage: (
+    messageId: string,
+    recipientId: string
+  ) => { ok: boolean; errorKey?: 'unsafeContactInfo' | 'dmNotAllowed' | 'requiredText' };
+  updateDmThreadState: (
+    partnerId: string,
+    patch: { isPinned?: boolean; isMuted?: boolean; isArchived?: boolean }
+  ) => void;
+  uploadDmMedia: (input: {
+    kind: 'image' | 'video' | 'document' | 'audio';
+    blob: Blob;
+    fileName: string;
+    mimeType: string;
+  }) => Promise<{ ok: true; data: UploadedMediaResult } | { ok: false; errorKey?: string }>;
+  sendDmTyping: (partnerId: string, isTyping: boolean) => void;
 }
 
 const VibeContext = createContext<VibeContextValue | null>(null);
@@ -400,13 +451,16 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [vibeurCelebrationOpen, setVibeurCelebrationOpen] = useState(false);
   const [xpHistory, setXpHistory] = useState<XpHistoryEntry[]>([]);
-  const [vibePoints, setVibePoints] = useState<number>(0);
+  const [vibePoints, setVibePoints] = useState(0);
   const [vibePointsHistory, setVibePointsHistory] = useState<VibePointHistoryEntry[]>([]);
-  const [serverPostsCount, setServerPostsCount] = useState<number>(0);
-  const [serverCompletedQuestsCount, setServerCompletedQuestsCount] = useState<number>(0);
-  const [loadedProgressionProfileId, setLoadedProgressionProfileId] = useState<string | null>(null);
   const [completedQuestsHistory, setCompletedQuestsHistory] = useState<CompletedQuestEntry[]>([]);
   const [unlockedBadgesMap, setUnlockedBadgesMap] = useState<Record<string, string>>({});
+  const [serverProgressionMetrics, setServerProgressionMetrics] = useState<{
+    profileId: string;
+    completedQuestsCount: number;
+    postsCount: number;
+    joinedCommunitiesCount: number;
+  } | null>(null);
   const [safetySaving, setSafetySaving] = useState(false);
   const [safetyReportsCount, setSafetyReportsCount] = useState(0);
   const [submittingPollId, setSubmittingPollId] = useState<string | null>(null);
@@ -423,17 +477,66 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   >({});
   const [myPendingInvites, setMyPendingInvites] = useState<CollectiveTeamInvite[]>([]);
   const [communityDirectory, setCommunityDirectory] = useState<CommunityMemberCandidate[]>([]);
+  const [dmThreadStates, setDmThreadStates] = useState<Record<string, DmThreadState>>({});
+  const [dmPresenceByUserId, setDmPresenceByUserId] = useState<Record<string, DmPresenceInfo>>({});
+  const [dmTypingByPartnerId, setDmTypingByPartnerId] = useState<Record<string, boolean>>({});
+  const [activeDmPartnerId, setActiveDmPartnerId] = useState<string | null>(null);
 
   const cloudSnapshotRef = useRef<CloudSyncSnapshot | null>(null);
-  const authoritativeProgressionRef = useRef<{
-    profileId: string;
-    totalXp: number;
-    completedQuestIds: string[];
-    peerXpByProfileId: Record<string, number>;
-  } | null>(null);
+  const dmTypingTimersRef = useRef<Record<string, number>>({});
+  const userPostsCountRef = useRef(0);
 
   const { locale, toggleLocale, t, localize } = useI18n();
   const store = useVibeStore();
+
+  const applyProgressionSnapshot = useCallback(
+    (profileId: string, snap: ProgressionSnapshotResponse) => {
+      setXpHistory(snap.xpHistory);
+      setVibePoints(snap.vibePoints);
+      setVibePointsHistory(snap.vibePointsHistory);
+      setCompletedQuestsHistory(snap.completedQuests);
+      setServerProgressionMetrics({
+        profileId,
+        completedQuestsCount: snap.completedQuestsCount,
+        postsCount: snap.postsCount,
+        joinedCommunitiesCount: snap.joinedCommunitiesCount,
+      });
+      const badgeMap: Record<string, string> = {};
+      for (const b of snap.unlockedBadges) {
+        badgeMap[b.badgeId] = b.unlockedAt;
+      }
+      setUnlockedBadgesMap(badgeMap);
+      setRankThresholds(normalizeRankThresholds(snap.rankThresholds));
+      store.hydrateProgressionState(
+        profileId,
+        snap.completedQuests.map((q) => q.questId),
+        snap.totalXp,
+        snap.peerXpByProfileId
+      );
+    },
+    [store]
+  );
+
+  const refreshProgression = useCallback(async () => {
+    if (!authReady || authStatus === 'welcome') return;
+    const isAuthed = Boolean(firebaseUser && !needsCloudOnboarding);
+    const activeProfileId = isAuthed && firebaseUser ? firebaseUser.uid : store.currentUser.id;
+    const snap = await fetchProgressionFromDb(
+      activeProfileId,
+      isAuthed,
+      userPostsCountRef.current
+    );
+    if (snap) {
+      applyProgressionSnapshot(activeProfileId, snap);
+    }
+  }, [
+    authReady,
+    authStatus,
+    firebaseUser,
+    needsCloudOnboarding,
+    store.currentUser.id,
+    applyProgressionSnapshot,
+  ]);
 
   const isCloudConnected = Boolean(firebaseUser && !needsCloudOnboarding);
 
@@ -498,78 +601,12 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       (snapshot) => {
         cloudSnapshotRef.current = snapshot;
         store.mergeCloudSnapshot(firebaseUser.uid, snapshot);
-        const authProg = authoritativeProgressionRef.current;
-        if (authProg && authProg.profileId === firebaseUser.uid) {
-          store.hydrateProgressionState(
-            authProg.profileId,
-            authProg.completedQuestIds,
-            authProg.totalXp,
-            authProg.peerXpByProfileId
-          );
-        }
       }
     );
 
     return unsubscribe;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady, firebaseUser?.uid, needsCloudOnboarding, ownCloudBirthDate]);
-
-  const applyProgressionSnapshot = useCallback(
-    (profileId: string, snap: ProgressionSnapshotResponse) => {
-      setXpHistory(snap.xpHistory);
-      setVibePoints(snap.vibePoints);
-      setVibePointsHistory(snap.vibePointsHistory);
-      setCompletedQuestsHistory(snap.completedQuests);
-      setServerCompletedQuestsCount(snap.completedQuestsCount);
-      setServerPostsCount(snap.postsCount);
-
-      const badgeMap: Record<string, string> = {};
-      for (const b of snap.unlockedBadges) {
-        badgeMap[b.badgeId] = b.unlockedAt;
-      }
-      setUnlockedBadgesMap(badgeMap);
-      setLoadedProgressionProfileId(profileId);
-
-      if (snap.rankThresholds) {
-        setRankThresholds(normalizeRankThresholds(snap.rankThresholds));
-      }
-
-      const completedIds = snap.completedQuests.map((q) => q.questId);
-      authoritativeProgressionRef.current = {
-        profileId,
-        totalXp: snap.totalXp,
-        completedQuestIds: completedIds,
-        peerXpByProfileId: snap.peerXpByProfileId,
-      };
-      store.hydrateProgressionState(profileId, completedIds, snap.totalXp, snap.peerXpByProfileId);
-
-      if (firebaseUser && !needsCloudOnboarding && profileId === firebaseUser.uid) {
-        void cloudAwardUserXp(firebaseUser.uid, snap.totalXp).catch(() => undefined);
-      }
-    },
-    [firebaseUser, needsCloudOnboarding, store]
-  );
-
-  const refreshProgression = useCallback(async () => {
-    if (!authReady || authStatus === 'welcome' || authStatus === 'guest') return;
-    const isAuthed = Boolean(firebaseUser && !needsCloudOnboarding);
-    const activeProfileId = isAuthed && firebaseUser ? firebaseUser.uid : store.currentUser.id;
-    const localPostsCount = store.state.posts.filter(
-      (p) => p.authorId === activeProfileId && p.status === 'active'
-    ).length;
-    const snap = await fetchProgressionFromDb(activeProfileId, isAuthed, localPostsCount);
-    if (snap) {
-      applyProgressionSnapshot(activeProfileId, snap);
-    }
-  }, [
-    applyProgressionSnapshot,
-    authReady,
-    authStatus,
-    firebaseUser,
-    needsCloudOnboarding,
-    store.currentUser.id,
-    store.state.posts,
-  ]);
 
   // Hydrate customized profile from PostgreSQL on login, reconnection, or demo profile switch
   useEffect(() => {
@@ -599,30 +636,17 @@ export function VibeProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady, authStatus, firebaseUser?.uid, needsCloudOnboarding, store.currentUser.id]);
 
-  // Hydrate centralized progression (XP, Points VIBE, completed quests, badges, peer XP) from PostgreSQL
+  // Hydrate real XP history, Points VIBE, completed quests history, and unlocked badges from PostgreSQL
   useEffect(() => {
-    if (!authReady || authStatus === 'welcome' || authStatus === 'guest') {
-      setLoadedProgressionProfileId(null);
-      return;
-    }
+    if (!authReady || authStatus === 'welcome') return;
     const isAuthed = Boolean(firebaseUser && !needsCloudOnboarding);
     const activeProfileId = isAuthed && firebaseUser ? firebaseUser.uid : store.currentUser.id;
     let cancelled = false;
-
-    setLoadedProgressionProfileId(null);
-    setXpHistory([]);
-    setVibePoints(0);
-    setVibePointsHistory([]);
-    setCompletedQuestsHistory([]);
-    setServerCompletedQuestsCount(0);
-    setServerPostsCount(0);
-    setUnlockedBadgesMap({});
-
-    const localPostsCount = store.state.posts.filter(
+    const activePostsCount = store.state.posts.filter(
       (p) => p.authorId === activeProfileId && p.status === 'active'
     ).length;
 
-    void fetchProgressionFromDb(activeProfileId, isAuthed, localPostsCount).then((snap) => {
+    void fetchProgressionFromDb(activeProfileId, isAuthed, activePostsCount).then((snap) => {
       if (cancelled || !snap) return;
       applyProgressionSnapshot(activeProfileId, snap);
     });
@@ -845,7 +869,6 @@ export function VibeProvider({ children }: { children: ReactNode }) {
         });
         setRankThresholds(saved.thresholds);
         triggerLeaderboardRefresh();
-        void refreshProgression();
         setToastMessage(t.admin.ranksConfig.savedToast);
         return { ok: true };
       } catch (err) {
@@ -863,7 +886,6 @@ export function VibeProvider({ children }: { children: ReactNode }) {
     [
       firebaseUser,
       needsCloudOnboarding,
-      refreshProgression,
       store.currentUser.id,
       triggerLeaderboardRefresh,
       t.admin.ranksConfig.savedToast,
@@ -883,7 +905,6 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       });
       setRankThresholds(reset.thresholds);
       triggerLeaderboardRefresh();
-      void refreshProgression();
       setToastMessage(t.admin.ranksConfig.resetToast);
       return { ok: true };
     } catch (err) {
@@ -895,7 +916,6 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   }, [
     firebaseUser,
     needsCloudOnboarding,
-    refreshProgression,
     store.currentUser.id,
     triggerLeaderboardRefresh,
     t.admin.ranksConfig.resetToast,
@@ -923,6 +943,16 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   const dismissVibeurCelebration = useCallback(() => {
     setVibeurCelebrationOpen(false);
   }, []);
+
+  const grantDemoXp = useCallback(
+    (amount: number) => {
+      store.grantDemoXp(amount);
+      if (firebaseUser && !needsCloudOnboarding) {
+        void cloudAwardUserXp(firebaseUser.uid, store.currentUser.xp + amount);
+      }
+    },
+    [store, firebaseUser, needsCloudOnboarding]
+  );
 
   const signInWithGoogle = useCallback(async () => {
     try {
@@ -991,9 +1021,9 @@ export function VibeProvider({ children }: { children: ReactNode }) {
         setAuthStatus('authenticated');
         setActivePillar('vibe');
         setToastMessage(t.auth.welcomeToast);
-        void awardStarterBonusToDb(true).then((snap) => {
-          if (snap) {
-            applyProgressionSnapshot(cloudProfile.id, snap);
+        void awardStarterBonusToDb(true).then((starterSnap) => {
+          if (starterSnap) {
+            applyProgressionSnapshot(cloudProfile.id, starterSnap);
           }
         });
         return { ok: true };
@@ -1007,7 +1037,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       }
       return res;
     },
-    [applyProgressionSnapshot, firebaseUser, store, t.auth.welcomeToast]
+    [firebaseUser, store, t.auth.welcomeToast, applyProgressionSnapshot]
   );
 
   const continueAsGuest = useCallback(() => {
@@ -1040,30 +1070,28 @@ export function VibeProvider({ children }: { children: ReactNode }) {
           dayKey
         );
         const isAuthed = Boolean(firebaseUser && !needsCloudOnboarding);
-        const isGuest = authStatus === 'guest';
         const targetId = isAuthed && firebaseUser ? firebaseUser.uid : store.currentUser.id;
-        const community = store.state.communities.find((c) => c.id === communityId);
-        const commFr = community ? community.name.fr : 'VIBE';
-        const commEn = community ? community.name.en : 'VIBE';
-        const labelFr = `Publication dans ${commFr}`;
-        const labelEn = `Published post in ${commEn}`;
 
-        if (!isGuest) {
-          if (awardedXp > 0) {
-            const nowIso = new Date().toISOString();
-            setXpHistory((prev) => [
-              {
-                id: `local_post_${postId}`,
-                actionType: 'post_published',
-                sourceId: postId,
-                labelFr,
-                labelEn,
-                xpAmount: awardedXp,
-                createdAt: nowIso,
-              },
-              ...prev.filter((e) => !(e.actionType === 'post_published' && e.sourceId === postId)),
-            ]);
-          }
+        if (awardedXp > 0) {
+          const community = store.state.communities.find((c) => c.id === communityId);
+          const commFr = community ? community.name.fr : 'VIBE';
+          const commEn = community ? community.name.en : 'VIBE';
+          const nowIso = new Date().toISOString();
+          const labelFr = `Publication dans ${commFr}`;
+          const labelEn = `Published post in ${commEn}`;
+
+          setXpHistory((prev) => [
+            {
+              id: `local_post_${postId}`,
+              actionType: 'post_published',
+              sourceId: postId,
+              labelFr,
+              labelEn,
+              xpAmount: awardedXp,
+              createdAt: nowIso,
+            },
+            ...prev.filter((e) => !(e.actionType === 'post_published' && e.sourceId === postId)),
+          ]);
 
           void recordXpEventInDb(
             targetId,
@@ -1072,13 +1100,12 @@ export function VibeProvider({ children }: { children: ReactNode }) {
               sourceId: postId,
               labelFr,
               labelEn,
-              xpAmount: POST_XP_REWARD,
+              xpAmount: awardedXp,
             },
             isAuthed
           ).then((snap) => {
             if (snap) {
               applyProgressionSnapshot(targetId, snap);
-              triggerLeaderboardRefresh();
             }
           });
         }
@@ -1087,11 +1114,14 @@ export function VibeProvider({ children }: { children: ReactNode }) {
           const isMinor = getAgeGroup(store.currentUser.birthDate).ageGroup === '15-17';
           const effectiveSens: SensitivityLevel = isMinor ? 'standard' : sensitivity;
           void cloudCreatePost(firebaseUser.uid, postId, communityId, body, effectiveSens, attachments);
+          if (awardedXp > 0) {
+            void cloudAwardUserXp(firebaseUser.uid, store.currentUser.xp + awardedXp);
+          }
         }
       }
       return res;
     },
-    [applyProgressionSnapshot, authStatus, firebaseUser, needsCloudOnboarding, store, triggerLeaderboardRefresh]
+    [store, firebaseUser, needsCloudOnboarding, applyProgressionSnapshot]
   );
 
   const votePostPoll = useCallback(
@@ -1520,6 +1550,9 @@ export function VibeProvider({ children }: { children: ReactNode }) {
         }
         if (res.progression) {
           applyProgressionSnapshot(activeProfileId, res.progression);
+          if (activeFirebaseUser && quest) {
+            void cloudAwardUserXp(activeFirebaseUser.uid, res.progression.totalXp);
+          }
         }
         triggerLeaderboardRefresh();
         showToast(t.sidequest.collective.rewardsDistributedToast);
@@ -1641,6 +1674,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
         const activeFirebaseUser = isAuthed && firebaseUser ? firebaseUser : null;
         const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
 
+        let syncedServerProgression = false;
         if (!isGuest) {
           const res = await completeSidequestInDbApi({
             firebaseUser: activeFirebaseUser,
@@ -1672,22 +1706,13 @@ export function VibeProvider({ children }: { children: ReactNode }) {
           }
           if (res.progression) {
             applyProgressionSnapshot(activeProfileId, res.progression);
-          }
-          if (activeFirebaseUser) {
-            const inCloud = Boolean(cloudSnapshotRef.current?.cloudQuestIds.has(questId));
-            const nextParticipants =
-              currentStatus === 'open' ? quest.participantsCount + 1 : undefined;
-            void cloudUpdateQuestProgress(
-              activeFirebaseUser.uid,
-              questId,
-              'completed',
-              inCloud,
-              nextParticipants,
-              res.progression?.totalXp ?? store.currentUser.xp + quest.xpReward
-            );
+            syncedServerProgression = true;
           }
         } else {
           store.completeQuest(questId);
+        }
+
+        if (!syncedServerProgression) {
           const titleFr = typeof quest.title === 'string' ? quest.title : quest.title.fr;
           const titleEn = typeof quest.title === 'string' ? quest.title : quest.title.en;
           const nowIso = new Date().toISOString();
@@ -1720,13 +1745,27 @@ export function VibeProvider({ children }: { children: ReactNode }) {
             ...prev.filter((q) => q.questId !== quest.id),
           ]);
         }
+
+        if (activeFirebaseUser) {
+          const inCloud = Boolean(cloudSnapshotRef.current?.cloudQuestIds.has(questId));
+          const nextParticipants =
+            currentStatus === 'open' ? quest.participantsCount + 1 : undefined;
+          void cloudUpdateQuestProgress(
+            activeFirebaseUser.uid,
+            questId,
+            'completed',
+            inCloud,
+            nextParticipants,
+            store.currentUser.xp + quest.xpReward
+          );
+        }
         triggerLeaderboardRefresh();
         return { ok: true };
       } finally {
         completingQuestIdsRef.current.delete(questId);
       }
     },
-    [applyProgressionSnapshot, store, authStatus, firebaseUser, needsCloudOnboarding, showToast, t.sidequest, triggerLeaderboardRefresh]
+    [store, authStatus, firebaseUser, needsCloudOnboarding, showToast, t.sidequest, triggerLeaderboardRefresh, applyProgressionSnapshot]
   );
 
   const createDiscussion = useCallback(
@@ -1769,7 +1808,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       }
       return res;
     },
-    [authStatus, firebaseUser, needsCloudOnboarding, refreshProgression, store, triggerDiscussionsRefresh]
+    [authStatus, firebaseUser, needsCloudOnboarding, store, triggerDiscussionsRefresh, refreshProgression]
   );
 
   const votePoll = useCallback(
@@ -2043,9 +2082,9 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       firebaseUser,
       needsCloudOnboarding,
       authStatus,
-      refreshProgression,
       triggerLeaderboardRefresh,
       triggerDiscoverRefresh,
+      refreshProgression,
     ]
   );
 
@@ -2347,23 +2386,152 @@ export function VibeProvider({ children }: { children: ReactNode }) {
     [store, firebaseUser, needsCloudOnboarding]
   );
 
+  const dmThreadStatesRef = useRef(dmThreadStates);
+  dmThreadStatesRef.current = dmThreadStates;
+  const activeDmPartnerIdRef = useRef(activeDmPartnerId);
+  activeDmPartnerIdRef.current = activeDmPartnerId;
+  const activePillarRef = useRef(activePillar);
+  activePillarRef.current = activePillar;
+  const safetySettingsRef = useRef(safetySettings);
+  safetySettingsRef.current = safetySettings;
+
+  const hydrateMessagesSnapshotFn = store.hydrateMessagesSnapshot;
+  const activeDmUserId = store.currentUser.id;
+
+  const refreshMessagesSnapshot = useCallback(async () => {
+    if (!authReady || authStatus === 'welcome') return;
+    const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+    const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : activeDmUserId;
+    const snap = await fetchMessagesSnapshotFromDb(activeFirebaseUser, activeProfileId);
+    if (!snap) return;
+    hydrateMessagesSnapshotFn(activeProfileId, snap.messages);
+    setDmThreadStates(snap.threadStates ?? {});
+    setDmPresenceByUserId(snap.presenceByUserId ?? {});
+  }, [authReady, authStatus, firebaseUser, needsCloudOnboarding, activeDmUserId, hydrateMessagesSnapshotFn]);
+
+  useEffect(() => {
+    void refreshMessagesSnapshot();
+  }, [refreshMessagesSnapshot]);
+
+  const handleWsTypingChange = useCallback((partnerId: string, isTyping: boolean) => {
+    const existingTimer = dmTypingTimersRef.current[partnerId];
+    if (existingTimer) {
+      window.clearTimeout(existingTimer);
+      delete dmTypingTimersRef.current[partnerId];
+    }
+    setDmTypingByPartnerId((prev) =>
+      Boolean(prev[partnerId]) === isTyping ? prev : { ...prev, [partnerId]: isTyping }
+    );
+    if (isTyping) {
+      dmTypingTimersRef.current[partnerId] = window.setTimeout(() => {
+        delete dmTypingTimersRef.current[partnerId];
+        setDmTypingByPartnerId((prev) => (prev[partnerId] ? { ...prev, [partnerId]: false } : prev));
+      }, 6000);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const timer of Object.values(dmTypingTimersRef.current)) {
+        window.clearTimeout(timer);
+      }
+      dmTypingTimersRef.current = {};
+    };
+  }, []);
+
+  const dmRealtime = useMessagesRealtime({
+    enabled: authReady && authStatus !== 'welcome',
+    firebaseUser: firebaseUser && !needsCloudOnboarding ? firebaseUser : null,
+    profileId:
+      firebaseUser && !needsCloudOnboarding ? firebaseUser.uid : store.currentUser.id,
+    onAuthenticated: () => {
+      void refreshMessagesSnapshot();
+    },
+    onPresenceUpdate: (userId, info) => {
+      setDmPresenceByUserId((prev) => ({
+        ...prev,
+        [userId]: { ...prev[userId], ...info },
+      }));
+    },
+    onTypingChange: handleWsTypingChange,
+    onMessageEvent: (eventType, message) => {
+      store.upsertDirectMessage(message);
+      if (eventType === 'new' && message.senderId !== store.currentUser.id) {
+        handleWsTypingChange(message.senderId, false);
+        const threadState = dmThreadStatesRef.current[message.threadId];
+        const viewingThisThread =
+          activePillarRef.current === 'messages' &&
+          activeDmPartnerIdRef.current === message.senderId;
+        if (
+          !viewingThisThread &&
+          safetySettingsRef.current.notifications.messages &&
+          !threadState?.isMuted
+        ) {
+          const senderProfile = store.state.profiles.find((p) => p.id === message.senderId);
+          const senderName = senderProfile?.displayName || 'VIBE';
+          setToastMessage(
+            locale === 'fr'
+              ? `Nouveau message de ${senderName}`
+              : `New message from ${senderName}`
+          );
+        }
+      }
+    },
+    onThreadRead: ({ messageIds, readAt }) => {
+      store.markDmMessagesReadByIds(messageIds, readAt);
+    },
+    onThreadDelivered: ({ messageIds, deliveredAt }) => {
+      store.markDmMessagesDelivered(messageIds, deliveredAt);
+    },
+    onThreadStateUpdate: (threadState) => {
+      setDmThreadStates((prev) => ({
+        ...prev,
+        [threadState.threadId]: threadState,
+      }));
+    },
+  });
+
   const sendDirectMessage = useCallback(
     (
       recipientId: string,
       body: string,
-      attachment?: DirectMessageAttachment
+      attachment?: DirectMessageAttachment,
+      options?: {
+        replyTo?: DirectMessageReplySnapshot;
+        forwardedFrom?: DirectMessageForwardMeta;
+      }
     ): { ok: boolean; errorKey?: 'unsafeContactInfo' | 'dmNotAllowed' | 'requiredText' } => {
       const msgId = makeId('dm');
-      const res = store.sendDirectMessage(recipientId, body, msgId, attachment);
+      const res = store.sendDirectMessage(
+        recipientId,
+        body,
+        msgId,
+        attachment,
+        options?.replyTo,
+        options?.forwardedFrom
+      );
       if (res.ok) {
         const recipient = store.state.profiles.find((p) => p.id === recipientId);
         const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
-        if (recipient) {
+        const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+        void sendDirectMessageToDb(activeFirebaseUser, activeProfileId, {
+          id: msgId,
+          recipientId,
+          body,
+          attachment,
+          replyToId: options?.replyTo?.messageId,
+          forwardedFromMessageId: options?.forwardedFrom?.messageId,
+        }).then((dbRes) => {
+          if (dbRes.ok) {
+            store.upsertDirectMessage(dbRes.message);
+          }
+        });
+        if (recipient && activeFirebaseUser) {
           const cloudBody =
             body.trim() || (attachment ? getAttachmentCloudFallbackBody(attachment) : '');
           void enforceSafetyPolicyOnServer({
             action: 'send_dm',
-            actorId: activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id,
+            actorId: activeFirebaseUser.uid,
             targetId: recipient.id,
             hasSharedCommunity: hasSharedCommunity(store.currentUser, recipient),
             isMutualFriend:
@@ -2371,11 +2539,33 @@ export function VibeProvider({ children }: { children: ReactNode }) {
               store.currentUser.friendIds.includes(recipient.id),
             firebaseUser: activeFirebaseUser,
           }).then((decision) => {
-            if (decision.allowed && activeFirebaseUser && cloudBody) {
+            if (decision.allowed && cloudBody) {
               void cloudSendDirectMessage(activeFirebaseUser.uid, msgId, recipientId, cloudBody);
             }
           });
         }
+      }
+      return res;
+    },
+    [store, firebaseUser, needsCloudOnboarding]
+  );
+
+  const editDirectMessage = useCallback(
+    (
+      messageId: string,
+      body: string
+    ): { ok: boolean; errorKey?: 'unsafeContactInfo' | 'requiredText' } => {
+      const res = store.editDirectMessage(messageId, body);
+      if (res.ok) {
+        const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+        const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+        void editDirectMessageInDbApi(activeFirebaseUser, activeProfileId, messageId, body).then(
+          (dbRes) => {
+            if (dbRes.ok) {
+              store.upsertDirectMessage(dbRes.message);
+            }
+          }
+        );
       }
       return res;
     },
@@ -2395,16 +2585,31 @@ export function VibeProvider({ children }: { children: ReactNode }) {
         )
         .map((m) => m.id);
       store.markDmThreadRead(partnerId);
+      dmRealtime.sendReadReceipt(partnerId);
+      const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+      void markDmThreadReadInDbApi(activeFirebaseUser, activeProfileId, partnerId).then((res) => {
+        if (res && res.messageIds.length > 0) {
+          store.markDmMessagesReadByIds(res.messageIds, res.readAt);
+        }
+      });
       if (firebaseUser && !needsCloudOnboarding && cloudUnreadIds.length > 0) {
         void cloudMarkDirectMessagesRead(cloudUnreadIds);
       }
     },
-    [store, firebaseUser, needsCloudOnboarding]
+    [store, firebaseUser, needsCloudOnboarding, dmRealtime]
   );
 
   const deleteDirectMessage = useCallback(
     (messageId: string) => {
       store.deleteDirectMessage(messageId);
+      const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+      void deleteDirectMessageInDbApi(activeFirebaseUser, activeProfileId, messageId).then(
+        (updated) => {
+          if (updated) store.upsertDirectMessage(updated);
+        }
+      );
       if (
         firebaseUser &&
         !needsCloudOnboarding &&
@@ -2419,8 +2624,123 @@ export function VibeProvider({ children }: { children: ReactNode }) {
   const toggleDirectMessageReaction = useCallback(
     (messageId: string, emoji: string) => {
       store.toggleDirectMessageReaction(messageId, emoji);
+      const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+      void toggleDmReactionInDbApi(activeFirebaseUser, activeProfileId, messageId, emoji).then(
+        (updated) => {
+          if (updated) store.upsertDirectMessage(updated);
+        }
+      );
     },
-    [store]
+    [store, firebaseUser, needsCloudOnboarding]
+  );
+
+  const togglePinDirectMessage = useCallback(
+    (messageId: string) => {
+      store.togglePinDirectMessage(messageId);
+      const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+      void toggleDmPinInDbApi(activeFirebaseUser, activeProfileId, messageId).then((res) => {
+        if (res.ok) {
+          store.upsertDirectMessage(res.message);
+        } else if (res.errorKey === 'pinLimitReached') {
+          setToastMessage(
+            locale === 'fr'
+              ? 'Limite de messages épinglés atteinte pour cette discussion.'
+              : 'Maximum pinned messages reached for this conversation.'
+          );
+          void refreshMessagesSnapshot();
+        }
+      });
+    },
+    [store, firebaseUser, needsCloudOnboarding, locale, refreshMessagesSnapshot]
+  );
+
+  const forwardDirectMessage = useCallback(
+    (
+      messageId: string,
+      recipientId: string
+    ): { ok: boolean; errorKey?: 'unsafeContactInfo' | 'dmNotAllowed' | 'requiredText' } => {
+      const orig = store.state.directMessages.find((m) => m.id === messageId);
+      const recipient = store.state.profiles.find((p) => p.id === recipientId);
+      if (
+        !orig ||
+        orig.status !== 'active' ||
+        !recipient ||
+        !canForwardMessageToPartner(store.currentUser, recipient, orig)
+      ) {
+        return { ok: false, errorKey: 'dmNotAllowed' };
+      }
+      const origSender = store.state.profiles.find((p) => p.id === orig.senderId);
+      return sendDirectMessage(recipientId, orig.body, orig.attachment, {
+        forwardedFrom: {
+          messageId: orig.id,
+          originalSenderName: origSender?.displayName || 'VIBE',
+        },
+      });
+    },
+    [store.state.directMessages, store.state.profiles, store.currentUser, sendDirectMessage]
+  );
+
+  const updateDmThreadState = useCallback(
+    (
+      partnerId: string,
+      patch: { isPinned?: boolean; isMuted?: boolean; isArchived?: boolean }
+    ) => {
+      const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+      const threadId = makeDmThreadId(activeProfileId, partnerId);
+      const nowIso = new Date().toISOString();
+
+      setDmThreadStates((prev) => {
+        const existing = prev[threadId];
+        const nextPinned = patch.isPinned ?? existing?.isPinned ?? false;
+        const nextState: DmThreadState = {
+          threadId,
+          partnerId,
+          isPinned: nextPinned,
+          pinnedAt:
+            patch.isPinned === true
+              ? nowIso
+              : patch.isPinned === false
+              ? undefined
+              : existing?.pinnedAt,
+          isMuted: patch.isMuted ?? existing?.isMuted ?? false,
+          isArchived: patch.isArchived ?? existing?.isArchived ?? false,
+        };
+        return { ...prev, [threadId]: nextState };
+      });
+
+      void updateDmThreadSettingsInDbApi(activeFirebaseUser, activeProfileId, partnerId, patch).then(
+        (saved) => {
+          if (saved) {
+            setDmThreadStates((prev) => ({ ...prev, [saved.threadId]: saved }));
+          }
+        }
+      );
+    },
+    [firebaseUser, needsCloudOnboarding, store.currentUser.id]
+  );
+
+  const uploadDmMedia = useCallback(
+    async (input: {
+      kind: 'image' | 'video' | 'document' | 'audio';
+      blob: Blob;
+      fileName: string;
+      mimeType: string;
+    }) => {
+      const activeFirebaseUser = firebaseUser && !needsCloudOnboarding ? firebaseUser : null;
+      const activeProfileId = activeFirebaseUser ? activeFirebaseUser.uid : store.currentUser.id;
+      return uploadDmMediaToServer(activeFirebaseUser, activeProfileId, input);
+    },
+    [firebaseUser, needsCloudOnboarding, store.currentUser.id]
+  );
+
+  const sendDmTyping = useCallback(
+    (partnerId: string, isTyping: boolean) => {
+      dmRealtime.sendTyping(partnerId, isTyping);
+    },
+    [dmRealtime]
   );
 
   const userQuestProgress = useMemo(
@@ -2454,70 +2774,86 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       ).length,
     [store.state.directMessages, store.currentUser.id]
   );
-  const completedQuestsCount = useMemo(() => {
-    const completedIds = new Set<string>();
-    for (const q of store.state.quests) {
-      if (userQuestProgress[q.id] === 'completed') {
-        completedIds.add(q.id);
-      }
-    }
-    for (const cq of completedQuestsHistory) {
-      completedIds.add(cq.questId);
-    }
-    return Math.max(completedIds.size, serverCompletedQuestsCount);
-  }, [store.state.quests, userQuestProgress, completedQuestsHistory, serverCompletedQuestsCount]);
-
-  const userPostsCount = useMemo(() => {
-    const localCount = store.state.posts.filter(
-      (p) => p.authorId === store.currentUser.id && p.status === 'active'
-    ).length;
-    const isLoadedForCurrent = loadedProgressionProfileId === store.currentUser.id;
-    return isLoadedForCurrent ? Math.max(localCount, serverPostsCount) : localCount;
-  }, [store.state.posts, store.currentUser.id, loadedProgressionProfileId, serverPostsCount]);
-
-  const centralizedProgression: CentralizedProgressionView = useMemo(
+  const completedQuestsCount = useMemo(
+    () => store.state.quests.filter((q) => userQuestProgress[q.id] === 'completed').length,
+    [store.state.quests, userQuestProgress]
+  );
+  const userPostsCount = useMemo(
     () =>
-      buildCentralizedProgressionView({
-        xp: store.currentUser.xp,
-        vibePoints,
-        completedQuestsCount,
-        postsCount: userPostsCount,
-        joinedCommunitiesCount: store.currentUser.joinedCommunityIds.length,
-        xpHistory,
-        vibePointsHistory,
-        completedQuests: completedQuestsHistory,
-        persistedUnlockedMap: unlockedBadgesMap,
-        rankThresholds,
-      }),
-    [
-      store.currentUser.xp,
-      store.currentUser.joinedCommunityIds.length,
-      vibePoints,
-      completedQuestsCount,
-      userPostsCount,
-      xpHistory,
-      vibePointsHistory,
-      completedQuestsHistory,
-      unlockedBadgesMap,
-      rankThresholds,
-    ]
+      store.state.posts.filter(
+        (p) => p.authorId === store.currentUser.id && p.status === 'active'
+      ).length,
+    [store.state.posts, store.currentUser.id]
   );
 
-  // Sync newly earned progression badges to PostgreSQL only once server progression is loaded for this profile
-  useEffect(() => {
-    if (!authReady || authStatus === 'welcome' || authStatus === 'guest') return;
-    const isAuthed = Boolean(firebaseUser && !needsCloudOnboarding);
-    const activeProfileId = isAuthed && firebaseUser ? firebaseUser.uid : store.currentUser.id;
-    if (loadedProgressionProfileId !== activeProfileId) return;
+  userPostsCountRef.current = userPostsCount;
 
-    const newlyUnlockedIds = centralizedProgression.badges.unlocked
+  const centralizedProgression: CentralizedProgressionView = useMemo(() => {
+    const hasMetricsForUser =
+      serverProgressionMetrics?.profileId === store.currentUser.id;
+    const effectiveCompletedQuests = hasMetricsForUser
+      ? Math.max(completedQuestsCount, serverProgressionMetrics.completedQuestsCount)
+      : completedQuestsCount;
+    const effectivePostsCount = hasMetricsForUser
+      ? Math.max(userPostsCount, serverProgressionMetrics.postsCount)
+      : userPostsCount;
+    const effectiveJoinedCount = hasMetricsForUser
+      ? Math.max(
+          store.currentUser.joinedCommunityIds.length,
+          serverProgressionMetrics.joinedCommunitiesCount
+        )
+      : store.currentUser.joinedCommunityIds.length;
+
+    return buildCentralizedProgressionView({
+      xp: store.currentUser.xp,
+      vibePoints,
+      completedQuestsCount: effectiveCompletedQuests,
+      postsCount: effectivePostsCount,
+      joinedCommunitiesCount: effectiveJoinedCount,
+      rankThresholds,
+      persistedUnlockedMap: unlockedBadgesMap,
+      xpHistory,
+      vibePointsHistory,
+      completedQuests: completedQuestsHistory,
+    });
+  }, [
+    serverProgressionMetrics,
+    store.currentUser.id,
+    store.currentUser.xp,
+    store.currentUser.joinedCommunityIds.length,
+    completedQuestsCount,
+    userPostsCount,
+    vibePoints,
+    rankThresholds,
+    unlockedBadgesMap,
+    xpHistory,
+    vibePointsHistory,
+    completedQuestsHistory,
+  ]);
+
+  // Sync newly earned progression badges to PostgreSQL whenever real metrics satisfy badge conditions
+  useEffect(() => {
+    if (!authReady || authStatus === 'welcome') return;
+    const evaluation = evaluateProgressionBadges(
+      {
+        xp: store.currentUser.xp,
+        completedQuestsCount: centralizedProgression.completedQuestsCount,
+        postsCount: centralizedProgression.postsCount,
+        joinedCommunitiesCount: centralizedProgression.joinedCommunitiesCount,
+        rankThresholds,
+      },
+      unlockedBadgesMap
+    );
+    const newlyUnlockedIds = evaluation.unlocked
       .filter((b) => !unlockedBadgesMap[b.definition.id])
       .map((b) => b.definition.id);
     if (newlyUnlockedIds.length === 0) return;
 
+    const isAuthed = Boolean(firebaseUser && !needsCloudOnboarding);
+    const targetId = isAuthed && firebaseUser ? firebaseUser.uid : store.currentUser.id;
     let cancelled = false;
 
-    void syncUnlockedBadgesToDb(activeProfileId, newlyUnlockedIds, isAuthed, userPostsCount).then(
+    void syncUnlockedBadgesToDb(targetId, newlyUnlockedIds, isAuthed, userPostsCount).then(
       (badges) => {
         if (cancelled || !badges) return;
         const nextMap: Record<string, string> = {};
@@ -2536,11 +2872,14 @@ export function VibeProvider({ children }: { children: ReactNode }) {
     authStatus,
     firebaseUser,
     needsCloudOnboarding,
-    loadedProgressionProfileId,
     store.currentUser.id,
-    centralizedProgression.badges.unlocked,
-    unlockedBadgesMap,
+    store.currentUser.xp,
+    centralizedProgression.completedQuestsCount,
+    centralizedProgression.postsCount,
+    centralizedProgression.joinedCommunitiesCount,
     userPostsCount,
+    unlockedBadgesMap,
+    rankThresholds,
   ]);
 
   const value: VibeContextValue = useMemo(
@@ -2555,9 +2894,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       unreadDmCount,
       completedQuestsCount,
       userPostsCount,
-      vibePoints,
       xpHistory,
-      vibePointsHistory,
       completedQuestsHistory,
       unlockedBadgesMap,
       centralizedProgression,
@@ -2602,6 +2939,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       signOutToWelcome,
       switchDemoProfile: store.switchDemoProfile,
       resetDemoData: store.resetDemoData,
+      grantDemoXp,
       vibeurCelebrationOpen,
       dismissVibeurCelebration,
       joinQuest,
@@ -2657,10 +2995,22 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       restoreContent,
       toggleArchiveQuest,
       markNotificationsRead,
+      dmThreadStates,
+      dmPresenceByUserId,
+      dmTypingByPartnerId,
+      dmRealtimeStatus: dmRealtime.status,
+      activeDmPartnerId,
+      setActiveDmPartnerId,
       sendDirectMessage,
+      editDirectMessage,
       markDmThreadRead,
       deleteDirectMessage,
       toggleDirectMessageReaction,
+      togglePinDirectMessage,
+      forwardDirectMessage,
+      updateDmThreadState,
+      uploadDmMedia,
+      sendDmTyping,
     }),
     [
       store,
@@ -2672,9 +3022,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       unreadDmCount,
       completedQuestsCount,
       userPostsCount,
-      vibePoints,
       xpHistory,
-      vibePointsHistory,
       completedQuestsHistory,
       unlockedBadgesMap,
       centralizedProgression,
@@ -2712,6 +3060,7 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       registerAccount,
       continueAsGuest,
       signOutToWelcome,
+      grantDemoXp,
       vibeurCelebrationOpen,
       dismissVibeurCelebration,
       joinQuest,
@@ -2765,10 +3114,21 @@ export function VibeProvider({ children }: { children: ReactNode }) {
       restoreContent,
       toggleArchiveQuest,
       markNotificationsRead,
+      dmThreadStates,
+      dmPresenceByUserId,
+      dmTypingByPartnerId,
+      dmRealtime.status,
+      activeDmPartnerId,
       sendDirectMessage,
+      editDirectMessage,
       markDmThreadRead,
       deleteDirectMessage,
       toggleDirectMessageReaction,
+      togglePinDirectMessage,
+      forwardDirectMessage,
+      updateDmThreadState,
+      uploadDmMedia,
+      sendDmTyping,
     ]
   );
 

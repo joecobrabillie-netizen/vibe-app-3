@@ -1,6 +1,7 @@
 import { MouseEvent, useEffect, useRef, useState } from 'react';
 import { Mic, Pause, Play } from 'lucide-react';
 import { formatDuration } from '../../logic/chatMedia';
+import { cycleVoicePlaybackSpeed, type VoicePlaybackSpeed } from '../../logic/messages';
 
 interface VoiceMessageBubbleProps {
   url: string;
@@ -11,6 +12,8 @@ interface VoiceMessageBubbleProps {
   pauseLabel: string;
   voiceNoteLabel: string;
   playbackErrorLabel: string;
+  playbackSpeedLabel?: string;
+  compact?: boolean;
 }
 
 export function VoiceMessageBubble({
@@ -22,6 +25,8 @@ export function VoiceMessageBubble({
   pauseLabel,
   voiceNoteLabel,
   playbackErrorLabel,
+  playbackSpeedLabel = 'Playback speed',
+  compact = false,
 }: VoiceMessageBubbleProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -30,10 +35,17 @@ export function VoiceMessageBubble({
   const [currentTime, setCurrentTime] = useState(0);
   const [totalDuration, setTotalDuration] = useState(safeDuration);
   const [playbackError, setPlaybackError] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<VoicePlaybackSpeed>(1);
 
   useEffect(() => {
     setTotalDuration(safeDuration);
   }, [safeDuration]);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = playbackSpeed;
+    }
+  }, [playbackSpeed]);
 
   useEffect(() => {
     return () => {
@@ -65,6 +77,7 @@ export function VoiceMessageBubble({
     try {
       audio.volume = 1;
       audio.muted = false;
+      audio.playbackRate = playbackSpeed;
 
       const knownDuration =
         Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : totalDuration;
@@ -102,13 +115,20 @@ export function VoiceMessageBubble({
     }
   };
 
+  const handleCycleSpeed = () => {
+    setPlaybackSpeed((prev) => cycleVoicePlaybackSpeed(prev));
+  };
+
   const progressRatio = totalDuration > 0 ? Math.min(1, currentTime / totalDuration) : 0;
   const bars = waveform.length > 0 ? waveform : [0.35, 0.65, 0.5, 0.85, 0.45, 0.7, 0.55, 0.4];
+  const activeBarIndex = isPlaying ? Math.min(bars.length - 1, Math.floor(progressRatio * bars.length)) : -1;
 
   return (
     <div
       data-testid="voice-message-bubble"
-      className="flex flex-col gap-1.5 w-[210px] sm:w-[250px] max-w-full"
+      className={`flex flex-col gap-1.5 max-w-full ${
+        compact ? 'w-full' : 'w-[225px] sm:w-[270px]'
+      }`}
     >
       <audio
         ref={audioRef}
@@ -142,8 +162,10 @@ export function VoiceMessageBubble({
           type="button"
           onClick={() => void handleTogglePlay()}
           aria-label={isPlaying ? pauseLabel : playLabel}
-          className={`w-10 h-10 rounded-full border-2 border-[#14141F] inline-flex items-center justify-center shrink-0 cursor-pointer touch-manipulation active:scale-95 transition-transform duration-100 shadow-[2px_2px_0_#14141F] ${
-            isMine ? 'bg-white text-[#D92662]' : 'bg-[#FF6B8B] text-white'
+          className={`w-10 h-10 rounded-full border-2 border-[#14141F] dark:border-white/25 inline-flex items-center justify-center shrink-0 cursor-pointer touch-manipulation active:scale-95 transition-transform duration-100 shadow-[2px_2px_0_#14141F] dark:shadow-sm ${
+            isMine
+              ? 'bg-white text-[#D92662]'
+              : 'bg-gradient-to-br from-[#FF6B8B] to-[#D92662] text-white'
           }`}
         >
           {isPlaying ? (
@@ -153,8 +175,7 @@ export function VoiceMessageBubble({
           )}
         </button>
 
-        <div className="flex-1 min-w-0 space-y-1.5">
-          {/* Clickable Waveform / Progress Bar */}
+        <div className="flex-1 min-w-0 space-y-1">
           <div
             role="slider"
             tabIndex={0}
@@ -179,11 +200,14 @@ export function VoiceMessageBubble({
             {bars.map((amp, i) => {
               const barProgress = (i + 0.5) / bars.length;
               const isFilled = barProgress <= progressRatio;
+              const isCurrentBar = i === activeBarIndex;
               const heightPct = Math.round(Math.max(20, Math.min(100, amp * 100)));
               return (
                 <span
                   key={i}
-                  className={`flex-1 rounded-full transition-colors duration-100 ${
+                  className={`flex-1 rounded-full transition-[background-color,transform] duration-100 ${
+                    isCurrentBar ? 'scale-y-125' : ''
+                  } ${
                     isMine
                       ? isFilled
                         ? 'bg-white'
@@ -198,17 +222,34 @@ export function VoiceMessageBubble({
             })}
           </div>
 
-          {/* Time & Voice Badge Row */}
           <div
-            className={`flex items-center justify-between text-[11px] font-mono font-bold tabular-nums ${
-              isMine ? 'text-white/90' : 'text-slate-600 dark:text-slate-300'
+            className={`flex items-center justify-between gap-2 text-[11px] font-mono font-bold tabular-nums ${
+              isMine ? 'text-white/95' : 'text-slate-600 dark:text-slate-300'
             }`}
           >
             <span className="inline-flex items-center gap-1">
-              <Mic className="w-3 h-3" aria-hidden="true" />
-              <span>{isPlaying ? formatDuration(currentTime) : formatDuration(totalDuration)}</span>
+              <Mic className={`w-3 h-3 ${isPlaying ? 'animate-pulse' : ''}`} aria-hidden="true" />
+              <span>
+                {isPlaying ? formatDuration(currentTime) : formatDuration(totalDuration)}
+              </span>
+              {isPlaying && (
+                <span className="opacity-70">/ {formatDuration(totalDuration)}</span>
+              )}
             </span>
-            {isPlaying && <span>{formatDuration(totalDuration)}</span>}
+
+            <button
+              type="button"
+              onClick={handleCycleSpeed}
+              aria-label={`${playbackSpeedLabel}: ${playbackSpeed}x`}
+              data-testid="voice-speed-toggle"
+              className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-extrabold border cursor-pointer touch-manipulation transition-colors ${
+                isMine
+                  ? 'border-white/40 bg-white/15 text-white hover:bg-white/25'
+                  : 'border-[#14141F]/25 dark:border-white/20 bg-white/80 dark:bg-white/10 text-[#14141F] dark:text-white hover:bg-white dark:hover:bg-white/20'
+              }`}
+            >
+              {playbackSpeed}x
+            </button>
           </div>
         </div>
       </div>

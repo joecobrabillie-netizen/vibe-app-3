@@ -140,9 +140,6 @@ export function detectSupportedAudioMimeType(
   return undefined;
 }
 
-export const AUDIO_SPEED_OPTIONS = [1, 1.5, 2] as const;
-export type AudioPlaybackSpeed = (typeof AUDIO_SPEED_OPTIONS)[number];
-
 export function getAttachmentPreviewLabel(
   attachment: DirectMessageAttachment,
   locale: Locale
@@ -155,12 +152,12 @@ export function getAttachmentPreviewLabel(
     return locale === 'fr' ? '📷 Photo' : '📷 Photo';
   }
   if (attachment.kind === 'video') {
-    return locale === 'fr' ? `🎬 Vidéo · ${attachment.name}` : `🎬 Video · ${attachment.name}`;
+    return locale === 'fr' ? '🎬 Vidéo' : '🎬 Video';
   }
-  if (attachment.kind === 'post') {
+  if (attachment.kind === 'vibe_post') {
     return locale === 'fr'
-      ? `✨ Publication VIBE · ${attachment.authorName}`
-      : `✨ VIBE Post · ${attachment.authorName}`;
+      ? `✨ Publication · ${attachment.authorName}`
+      : `✨ Post · ${attachment.authorName}`;
   }
   return `📄 ${attachment.name}`;
 }
@@ -175,8 +172,8 @@ export function getAttachmentCloudFallbackBody(attachment: DirectMessageAttachme
   if (attachment.kind === 'video') {
     return `🎬 [Vidéo · ${attachment.name.slice(0, 60)}]`;
   }
-  if (attachment.kind === 'post') {
-    return `✨ [Post VIBE · ${attachment.authorName.slice(0, 40)}]`;
+  if (attachment.kind === 'vibe_post') {
+    return `✨ [Publication VIBE · ${attachment.authorName.slice(0, 40)}]`;
   }
   return `📄 [${attachment.name.slice(0, 80)}]`;
 }

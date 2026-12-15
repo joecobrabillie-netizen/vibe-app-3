@@ -7,6 +7,7 @@ import {
 
 export interface RecordedVoiceNote {
   url: string;
+  blob: Blob;
   durationSec: number;
   waveform: number[];
   mimeType?: string;
@@ -20,6 +21,7 @@ export function useVoiceRecorder() {
   const [micBlocked, setMicBlocked] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [liveBars, setLiveBars] = useState<number[]>(INITIAL_BARS);
+  const [previewNote, setPreviewNote] = useState<RecordedVoiceNote | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -31,6 +33,7 @@ export function useVoiceRecorder() {
   const startTimeRef = useRef<number>(0);
   const timerRef = useRef<number | null>(null);
   const waveIntervalRef = useRef<number | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
 
   const stopTracksAndTimers = useCallback(() => {
     if (timerRef.current !== null) {
@@ -54,6 +57,14 @@ export function useVoiceRecorder() {
     detectedMimeRef.current = undefined;
   }, []);
 
+  const discardPreview = useCallback(() => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+    setPreviewNote(null);
+  }, []);
+
   useEffect(() => {
     return () => {
       const recorder = mediaRecorderRef.current;
@@ -64,6 +75,10 @@ export function useVoiceRecorder() {
         } catch {
           // Ignore unmount stop error
         }
+      }
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
       }
       stopTracksAndTimers();
     };
@@ -108,6 +123,7 @@ export function useVoiceRecorder() {
   }, []);
 
   const startRecording = useCallback(async () => {
+    discardPreview();
     stopTracksAndTimers();
     chunksRef.current = [];
     samplesRef.current = [];
@@ -161,7 +177,6 @@ export function useVoiceRecorder() {
       };
 
       mediaRecorderRef.current = recorder;
-      // 200ms timeslice guarantees chunks are collected even for ~1s voice notes
       recorder.start(200);
       setIsRecording(true);
       startLiveMeters();
@@ -170,7 +185,7 @@ export function useVoiceRecorder() {
       setIsRecording(false);
       setMicBlocked(true);
     }
-  }, [startLiveMeters, stopTracksAndTimers]);
+  }, [discardPreview, startLiveMeters, stopTracksAndTimers]);
 
   const cancelRecording = useCallback(() => {
     const recorder = mediaRecorderRef.current;
@@ -183,12 +198,13 @@ export function useVoiceRecorder() {
       }
     }
     stopTracksAndTimers();
+    discardPreview();
     chunksRef.current = [];
     samplesRef.current = [];
     setIsRecording(false);
     setElapsedSec(0);
     setLiveBars(INITIAL_BARS);
-  }, [stopTracksAndTimers]);
+  }, [discardPreview, stopTracksAndTimers]);
 
   const stopAndExport = useCallback(async (): Promise<RecordedVoiceNote | null> => {
     const recorder = mediaRecorderRef.current;
@@ -233,7 +249,6 @@ export function useVoiceRecorder() {
       }
     });
 
-    // Always release microphone tracks and timers after onstop completes
     stopTracksAndTimers();
     chunksRef.current = [];
     samplesRef.current = [];
@@ -253,20 +268,35 @@ export function useVoiceRecorder() {
 
     return {
       url: audioUrl,
+      blob: audioBlob,
       durationSec,
       waveform,
       mimeType: audioBlob.type || detectedMime,
     };
   }, [isRecording, stopTracksAndTimers]);
 
+  const stopToPreview = useCallback(async (): Promise<RecordedVoiceNote | null> => {
+    const note = await stopAndExport();
+    if (!note) return null;
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+    }
+    previewUrlRef.current = note.url;
+    setPreviewNote(note);
+    return note;
+  }, [stopAndExport]);
+
   return {
     isRecording,
     micBlocked,
     elapsedSec,
     liveBars,
+    previewNote,
     startRecording,
     cancelRecording,
     stopAndExport,
+    stopToPreview,
+    discardPreview,
     clearMicBlocked,
   };
 }

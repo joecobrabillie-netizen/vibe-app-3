@@ -1177,6 +1177,75 @@ export interface TranslationDictionary {
     dismissBanner: string;
     voiceCaptureError: string;
     voicePlaybackError: string;
+    filterAll: string;
+    filterUnread: string;
+    filterOnline: string;
+    clearSearch: string;
+    pinnedSection: string;
+    allSection: string;
+    pinConversation: string;
+    unpinConversation: string;
+    muteConversation: string;
+    unmuteConversation: string;
+    mutedBadge: string;
+    emptyUnreadFilter: string;
+    emptyOnlineFilter: string;
+    onlineStatus: string;
+    offlineStatus: string;
+    typingStatus: string;
+    lastSeenPrefix: string;
+    realtimeConnected: string;
+    realtimeConnecting: string;
+    realtimeReconnecting: string;
+    realtimeOffline: string;
+    viewProfile: string;
+    conversationSettings: string;
+    closeDrawer: string;
+    pinnedMessagesTitle: string;
+    noPinnedMessages: string;
+    sharedMediaTitle: string;
+    noSharedMedia: string;
+    blockUser: string;
+    unblockUser: string;
+    safetyTitle: string;
+    deliveredLabel: string;
+    editedTag: string;
+    replyAction: string;
+    replyingToLabel: string;
+    cancelReply: string;
+    editAction: string;
+    editingMessageLabel: string;
+    saveEdit: string;
+    cancelEdit: string;
+    copyAction: string;
+    copiedToast: string;
+    forwardAction: string;
+    forwardedTag: string;
+    forwardTitle: string;
+    forwardSearchPlaceholder: string;
+    forwardEmpty: string;
+    forwardedToast: string;
+    pinAction: string;
+    pinnedBadge: string;
+    unpinAction: string;
+    messageActionsMenu: string;
+    attachVideo: string;
+    attachVibePost: string;
+    sharePostTitle: string;
+    sharePostSearch: string;
+    sharePostEmpty: string;
+    unsupportedFileError: string;
+    uploadingMedia: string;
+    uploadFailedError: string;
+    stopAndPreview: string;
+    previewVoiceTitle: string;
+    reRecordVoice: string;
+    playbackSpeedLabel: string;
+    memberSince: string;
+    interestsLabel: string;
+    communitiesLabel: string;
+    profileRestrictedNotice: string;
+    closeModal: string;
   };
 }
 
@@ -2397,6 +2466,76 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       dismissBanner: 'Fermer l’alerte micro',
       voiceCaptureError: 'Aucun son détecté. Maintiens l’enregistrement au moins 1 seconde.',
       voicePlaybackError: 'Lecture audio impossible sur cet appareil.',
+      filterAll: 'Toutes',
+      filterUnread: 'Non lues',
+      filterOnline: 'En ligne',
+      clearSearch: 'Effacer la recherche',
+      pinnedSection: 'Épinglées',
+      allSection: 'Discussions',
+      pinConversation: 'Épingler la discussion',
+      unpinConversation: 'Désépingler la discussion',
+      muteConversation: 'Couper les notifications',
+      unmuteConversation: 'Réactiver les notifications',
+      mutedBadge: 'Silencieux',
+      emptyUnreadFilter: 'Aucune conversation non lue.',
+      emptyOnlineFilter: 'Aucun contact en ligne pour le moment.',
+      onlineStatus: 'En ligne',
+      offlineStatus: 'Hors ligne',
+      typingStatus: 'En train d’écrire...',
+      lastSeenPrefix: 'Vu',
+      realtimeConnected: 'Temps réel actif',
+      realtimeConnecting: 'Connexion...',
+      realtimeReconnecting: 'Reconnexion...',
+      realtimeOffline: 'Hors ligne',
+      viewProfile: 'Voir le profil',
+      conversationSettings: 'Paramètres et infos',
+      closeDrawer: 'Fermer le panneau d’infos',
+      pinnedMessagesTitle: 'Messages épinglés',
+      noPinnedMessages: 'Aucun message épinglé pour le moment.',
+      sharedMediaTitle: 'Médias partagés',
+      noSharedMedia: 'Aucune photo, vidéo ou document partagé.',
+      blockUser: 'Bloquer ce membre',
+      unblockUser: 'Débloquer ce membre',
+      safetyTitle: 'Sécurité & confidentialité',
+      deliveredLabel: 'Distribué',
+      editedTag: '(modifié)',
+      replyAction: 'Répondre',
+      replyingToLabel: 'Réponse à',
+      cancelReply: 'Annuler la réponse',
+      editAction: 'Modifier',
+      editingMessageLabel: 'Modification du message',
+      saveEdit: 'Enregistrer',
+      cancelEdit: 'Annuler la modification',
+      copyAction: 'Copier',
+      copiedToast: 'Message copié.',
+      forwardAction: 'Transférer',
+      forwardedTag: 'Transféré de',
+      forwardTitle: 'Transférer le message',
+      forwardSearchPlaceholder: 'Choisir un membre autorisé...',
+      forwardEmpty: 'Aucun destinataire autorisé disponible.',
+      forwardedToast: 'Message transféré.',
+      pinAction: 'Épingler',
+      pinnedBadge: 'Épinglé',
+      unpinAction: 'Désépingler',
+      messageActionsMenu: 'Actions sur le message',
+      attachVideo: 'Vidéo',
+      attachVibePost: 'Publication VIBE',
+      sharePostTitle: 'Partager une publication VIBE',
+      sharePostSearch: 'Rechercher une publication...',
+      sharePostEmpty: 'Aucune publication disponible.',
+      unsupportedFileError: 'Format de fichier non autorisé ou invalide.',
+      uploadingMedia: 'Envoi du média...',
+      uploadFailedError: 'Impossible d’envoyer le média.',
+      stopAndPreview: 'Terminer et réécouter',
+      previewVoiceTitle: 'Aperçu de ta note vocale',
+      reRecordVoice: 'Recommencer',
+      playbackSpeedLabel: 'Vitesse de lecture',
+      memberSince: 'Membre VIBE',
+      interestsLabel: 'Centres d’intérêt',
+      communitiesLabel: 'Communautés',
+      profileRestrictedNotice:
+        'Ce membre limite l’affichage complet de son profil selon ses préférences.',
+      closeModal: 'Fermer',
     },
   },
   en: {
@@ -3615,6 +3754,76 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       dismissBanner: 'Dismiss microphone notice',
       voiceCaptureError: 'No audio was captured. Record for at least 1 second.',
       voicePlaybackError: 'Unable to play this voice note on this device.',
+      filterAll: 'All',
+      filterUnread: 'Unread',
+      filterOnline: 'Online',
+      clearSearch: 'Clear search',
+      pinnedSection: 'Pinned',
+      allSection: 'Chats',
+      pinConversation: 'Pin conversation',
+      unpinConversation: 'Unpin conversation',
+      muteConversation: 'Mute notifications',
+      unmuteConversation: 'Unmute notifications',
+      mutedBadge: 'Muted',
+      emptyUnreadFilter: 'No unread conversations.',
+      emptyOnlineFilter: 'No contacts online right now.',
+      onlineStatus: 'Online',
+      offlineStatus: 'Offline',
+      typingStatus: 'Typing...',
+      lastSeenPrefix: 'Last seen',
+      realtimeConnected: 'Live',
+      realtimeConnecting: 'Connecting...',
+      realtimeReconnecting: 'Reconnecting...',
+      realtimeOffline: 'Offline',
+      viewProfile: 'View profile',
+      conversationSettings: 'Chat info & settings',
+      closeDrawer: 'Close info panel',
+      pinnedMessagesTitle: 'Pinned messages',
+      noPinnedMessages: 'No pinned messages yet.',
+      sharedMediaTitle: 'Shared media',
+      noSharedMedia: 'No shared photos, videos, or documents yet.',
+      blockUser: 'Block member',
+      unblockUser: 'Unblock member',
+      safetyTitle: 'Safety & privacy',
+      deliveredLabel: 'Delivered',
+      editedTag: '(edited)',
+      replyAction: 'Reply',
+      replyingToLabel: 'Replying to',
+      cancelReply: 'Cancel reply',
+      editAction: 'Edit',
+      editingMessageLabel: 'Editing message',
+      saveEdit: 'Save',
+      cancelEdit: 'Cancel edit',
+      copyAction: 'Copy',
+      copiedToast: 'Message copied.',
+      forwardAction: 'Forward',
+      forwardedTag: 'Forwarded from',
+      forwardTitle: 'Forward message',
+      forwardSearchPlaceholder: 'Choose an eligible member...',
+      forwardEmpty: 'No eligible recipients available.',
+      forwardedToast: 'Message forwarded.',
+      pinAction: 'Pin',
+      pinnedBadge: 'Pinned',
+      unpinAction: 'Unpin',
+      messageActionsMenu: 'Message actions',
+      attachVideo: 'Video',
+      attachVibePost: 'VIBE Post',
+      sharePostTitle: 'Share a VIBE post',
+      sharePostSearch: 'Search posts...',
+      sharePostEmpty: 'No posts available.',
+      unsupportedFileError: 'Unsupported or invalid file type.',
+      uploadingMedia: 'Uploading media...',
+      uploadFailedError: 'Media upload failed.',
+      stopAndPreview: 'Stop & preview',
+      previewVoiceTitle: 'Voice note preview',
+      reRecordVoice: 'Re-record',
+      playbackSpeedLabel: 'Playback speed',
+      memberSince: 'VIBE Member',
+      interestsLabel: 'Interests',
+      communitiesLabel: 'Communities',
+      profileRestrictedNotice:
+        'This member limits full profile visibility according to their privacy settings.',
+      closeModal: 'Close',
     },
   },
 };

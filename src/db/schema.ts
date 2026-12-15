@@ -602,94 +602,56 @@ export const discoverSearchHistory = pgTable('discover_search_history', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
-export interface DbDmAttachmentPayload {
-  kind: 'audio' | 'image' | 'video' | 'document' | 'post';
-  url?: string;
-  durationSec?: number;
-  waveform?: number[];
-  mimeType?: string;
-  attachmentId?: string;
-  name?: string;
-  sizeBytes?: number;
-  extension?: string;
-  postId?: string;
-  authorId?: string;
-  authorName?: string;
-  authorUsername?: string;
-  communityName?: string;
-  excerpt?: string;
-  imageUrl?: string;
-  createdAt?: string;
-}
-
-export interface DbDmReplyPreviewPayload {
-  messageId: string;
-  senderId: string;
-  senderName: string;
-  excerpt: string;
-  attachmentKind?: 'audio' | 'image' | 'video' | 'document' | 'post';
-}
-
-export interface DbDmForwardMetaPayload {
-  originalMessageId: string;
-  originalSenderName: string;
-}
+import type {
+  DirectMessageAttachment,
+  DirectMessageForwardMeta,
+  DirectMessageReplySnapshot,
+} from '../types/vibe.ts';
 
 export const dmMessages = pgTable('dm_messages', {
   id: text('id').primaryKey(),
   threadId: text('thread_id').notNull(),
-  senderUid: text('sender_uid').notNull(),
-  recipientUid: text('recipient_uid').notNull(),
   senderId: text('sender_id').notNull(),
   recipientId: text('recipient_id').notNull(),
   body: text('body').notNull().default(''),
-  attachmentJson: jsonb('attachment_json').$type<DbDmAttachmentPayload | null>(),
-  replyPreviewJson: jsonb('reply_preview_json').$type<DbDmReplyPreviewPayload | null>(),
-  forwardedFromJson: jsonb('forwarded_from_json').$type<DbDmForwardMetaPayload | null>(),
+  attachmentJson: jsonb('attachment_json').$type<DirectMessageAttachment | null>(),
   reactionsJson: jsonb('reactions_json').$type<Record<string, string[]>>().notNull().default({}),
+  replyToJson: jsonb('reply_to_json').$type<DirectMessageReplySnapshot | null>(),
+  forwardedFromJson: jsonb('forwarded_from_json').$type<DirectMessageForwardMeta | null>(),
+  deliveryStatus: text('delivery_status').notNull().default('sent'),
   deliveredAt: timestamp('delivered_at'),
-  read: boolean('read').notNull().default(false),
   readAt: timestamp('read_at'),
   editedAt: timestamp('edited_at'),
-  pinnedInThread: boolean('pinned_in_thread').notNull().default(false),
-  pinnedBy: text('pinned_by'),
+  isPinned: boolean('is_pinned').notNull().default(false),
+  pinnedAt: timestamp('pinned_at'),
+  pinnedById: text('pinned_by_id'),
   status: text('status').notNull().default('active'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
-export const dmThreadPrefs = pgTable(
-  'dm_thread_prefs',
+export const dmThreadStates = pgTable(
+  'dm_thread_states',
   {
     id: serial('id').primaryKey(),
-    uid: text('uid').notNull(),
+    ownerId: text('owner_id').notNull(),
     partnerId: text('partner_id').notNull(),
-    pinned: boolean('pinned').notNull().default(false),
+    threadId: text('thread_id').notNull(),
+    isPinned: boolean('is_pinned').notNull().default(false),
+    pinnedAt: timestamp('pinned_at'),
+    isMuted: boolean('is_muted').notNull().default(false),
+    isArchived: boolean('is_archived').notNull().default(false),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [
-    uniqueIndex('dm_thread_prefs_uid_partner_idx').on(table.uid, table.partnerId),
+    uniqueIndex('dm_thread_states_owner_thread_idx').on(table.ownerId, table.threadId),
   ]
 );
 
-export const dmPresence = pgTable('dm_presence', {
-  uid: text('uid').primaryKey(),
-  profileId: text('profile_id').notNull(),
-  showLastActive: boolean('show_last_active').notNull().default(true),
+export const userPresence = pgTable('user_presence', {
+  userId: text('user_id').primaryKey(),
   lastActiveAt: timestamp('last_active_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
-
-export const dmAttachments = pgTable('dm_attachments', {
-  id: text('id').primaryKey(),
-  uploaderUid: text('uploader_uid').notNull(),
-  threadId: text('thread_id').notNull(),
-  kind: text('kind').notNull(),
-  mimeType: text('mime_type').notNull(),
-  fileName: text('file_name').notNull(),
-  sizeBytes: integer('size_bytes').notNull(),
-  dataBase64: text('data_base64').notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
 export type UserProfileRow = typeof userProfiles.$inferSelect;
@@ -728,7 +690,7 @@ export type DiscoverEventReminderRow = typeof discoverEventReminders.$inferSelec
 export type DiscoverCommunityPostRow = typeof discoverCommunityPosts.$inferSelect;
 export type DiscoverSearchHistoryRow = typeof discoverSearchHistory.$inferSelect;
 export type DmMessageRow = typeof dmMessages.$inferSelect;
-export type DmThreadPrefRow = typeof dmThreadPrefs.$inferSelect;
-export type DmPresenceRow = typeof dmPresence.$inferSelect;
-export type DmAttachmentRow = typeof dmAttachments.$inferSelect;
+export type DmThreadStateRow = typeof dmThreadStates.$inferSelect;
+export type UserPresenceRow = typeof userPresence.$inferSelect;
+
 
