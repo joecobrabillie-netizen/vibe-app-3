@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import type { DirectMessage, DmPresenceInfo, DmThreadState } from '../types/vibe';
+import { WS_BASE } from '../services/apiBase';
 
 export type DmRealtimeStatus = 'connected' | 'connecting' | 'reconnecting' | 'offline';
 
@@ -102,7 +103,10 @@ export function useMessagesRealtime({
       setStatus(hasConnectedOnceRef.current ? 'reconnecting' : 'connecting');
 
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${protocol}//${window.location.host}/ws/messages`);
+      const wsUrl = WS_BASE
+        ? `${WS_BASE}/ws/messages`
+        : `${protocol}//${window.location.host}/ws/messages`;
+      const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       ws.onopen = async () => {

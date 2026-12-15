@@ -9,6 +9,8 @@ declare global {
 
 export const createPool = () => {
   if (!global._postgresPool) {
+    // Neon (hébergement gratuit) exige une connexion TLS : activée via SQL_SSL=true.
+    const useSsl = process.env['SQL_SSL'] === 'true';
     global._postgresPool = new Pool({
       host: process.env['SQL_HOST'],
       user: process.env['SQL_USER'],
@@ -20,6 +22,7 @@ export const createPool = () => {
       keepAlive: true,
       keepAliveInitialDelayMillis: 10000,
       connectionTimeoutMillis: 15000,
+      ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
     });
 
     global._postgresPool.on('error', (err) => {

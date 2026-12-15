@@ -1,3 +1,4 @@
+import cors from 'cors';
 import express from 'express';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -189,6 +190,15 @@ function serializeProfileRow(row: {
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
+  // Quand l'API est hébergée séparément du frontend (Render), les origines
+  // autorisées sont listées dans CORS_ORIGINS (séparées par des virgules).
+  const corsOrigins = (process.env['CORS_ORIGINS'] ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  if (corsOrigins.length > 0) {
+    app.use(cors({ origin: corsOrigins, credentials: true }));
+  }
   app.use(express.json({ limit: '1.5mb' }));
   registerMessagesServer(app, httpServer);
 
